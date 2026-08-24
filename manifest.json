@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Browser BFI \u2014 Reverse",
+  "version": "1.2.0",
+  "description": "Software black-frame insertion with mostly-black modes; fullscreen video support.",
+  "permissions": [
+    "storage",
+    "tabs"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Browser BFI \u2014 Reverse"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}
