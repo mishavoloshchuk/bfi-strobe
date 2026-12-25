@@ -9,12 +9,14 @@ const totalFields = document.getElementById("total-fields");
 const darkValue = document.getElementById("dark-value");
 const speedValue = document.getElementById("speed-value");
 const summary = document.getElementById("summary");
+const pageMissing = document.getElementById("page-missing");
 const strip = document.getElementById("strip");
 
 const STRIP_CELLS = 16;
 const PREVIEW_FPS = 30;
 const COMMON_RATES = [60, 72, 75, 90, 100, 120, 144, 165, 240];
 let screenRate = 60;
+let isPageMissing = false;
 
 strip.append(...Array.from({ length: STRIP_CELLS }, () => document.createElement("i")));
 
@@ -103,6 +105,25 @@ function updateForm() {
     strip.children[i].classList.toggle("new-frame", startsFrame);
   });
   summary.textContent = describe(settings, synced, count);
+  pageMissing.hidden = !(enabled && isPageMissing);
+}
+
+// Finds out if content.js is running in the current tab. It isn't in tabs that
+// were already open when the extension was installed or updated.
+async function checkPage() {
+  // Some mobile browsers open the popup as a tab, which hides the page's tab.
+  if (await chrome.tabs.getCurrent()) return;
+
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab) return;
+
+  try {
+    // Fails if nothing is listening there.
+    await chrome.tabs.sendMessage(tab.id, { type: "PING" }, { frameId: 0 });
+  } catch {
+    isPageMissing = true;
+    updateForm();
+  }
 }
 
 // Measures the screen's refresh rate for the strip.
@@ -186,3 +207,4 @@ form.addEventListener("change", async () => {
 });
 
 measureScreen();
+checkPage();

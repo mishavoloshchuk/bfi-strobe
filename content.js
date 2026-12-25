@@ -552,6 +552,13 @@
   function tick(now) {
     if (!totalFrames) return;
 
+    // After an update or removal this copy keeps running in open tabs, but the
+    // popup can no longer reach it to turn it off.
+    if (!chrome.runtime?.id) {
+      stop();
+      return;
+    }
+
     // Counts refreshes the page was too busy to handle, too.
     refreshIndex += Math.max(1, refresh.add(now));
 

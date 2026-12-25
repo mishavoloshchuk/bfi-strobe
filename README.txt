@@ -22,7 +22,7 @@ Screens:
 Video-only strobing:
 - Only <video> elements strobe, including videos in embedded frames.
   The rest of the page stays visible.
-- Each video is blacked out directly with a CSS brightness filter, both on the
+- Each video is darkened directly with a CSS brightness filter, both on the
   page and in fullscreen. Native video controls strobe along with the video.
 - Newly added videos are picked up within about a second.
 
@@ -34,19 +34,20 @@ Full-page strobing:
 
 Brightness between frames:
 - The slider sets how bright the in-between frames are: 0% is black, 100% is
-  unchanged (strobing off). The default is 25%. Raising it reduces flicker and darkening, but motion
-  gets less clear. Works in every mode.
+  unchanged (strobing off). The default is 25%.
+- Raising it reduces flicker and darkening, but motion gets less clear. Works in
+  every mode.
 
 Brightness compensation:
-- Tick "Compensate brightness" to brighten the visible frames to make up for the
-  black ones. The amount follows the selected mode automatically.
+- Turn on "Compensate brightness" to brighten the visible frames to make up for the
+  dark ones. The amount follows the selected mode automatically.
 - Dark and mid tones keep their apparent brightness. Bright areas clip and still
   look dimmer, because the display can't go above its own white. Raising the
   display's brightness helps with those.
 
 Sync to video frames:
 - On by default. Flashes in time with the video's frames instead of using a
-  fixed pattern. Untick it to use the fixed pattern.
+  fixed pattern. Turn it off to use the fixed pattern.
 - "Visible frames" sets how many screen refreshes each flash stays lit; "Flashes
   per video frame" replaces "Out of total".
 - 2 or more flashes per frame flicker less, like a film projector, but can
@@ -69,7 +70,7 @@ Advanced settings ("Videos only" tab):
   chosen limit, so each video frame lasts a whole number of screen refreshes.
   Examples: 23.976 fps on 120 Hz needs 0.1%, 24 fps on 60 Hz needs 17%, 25 fps
   on 60 Hz needs 20%. Skipped for live streams and sites that reset the speed.
-- Keep original pitch: if unticked, the sound's pitch changes with the speed.
+- Keep original pitch: if off, the sound's pitch changes with the speed.
 
 Install/update:
 1. Unzip.
@@ -77,11 +78,12 @@ Install/update:
 3. Developer mode.
 4. Load unpacked and select this folder.
 5. If replacing an older unpacked version, remove or disable the old extension first.
+6. Refresh tabs that were already open.
 
-Modes:
+Fixed pattern (full page, or videos with sync off):
 Pick how many frames are visible and how many frames are in each cycle.
-The remaining frames in the cycle are black.
-1/2 = 1 visible + 1 black (50%)
-2/4 = 2 visible + 2 black (50%, half the strobe rate of 1/2)
-1/8 = 1 visible + 7 black (12.5%)
+The remaining frames in the cycle are dark.
+1/2 = 1 visible + 1 dark (50%)
+2/4 = 2 visible + 2 dark (50%, half the strobe rate of 1/2)
+1/8 = 1 visible + 7 dark (12.5%)
 If visible is equal to or higher than the total, strobing is off.
