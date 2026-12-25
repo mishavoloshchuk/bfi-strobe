@@ -1,4 +1,4 @@
-BFI Strobe: Black Frame Insertion v1.13.5
+BFI Strobe: Black Frame Insertion v0.9.0
 
 WARNING - PHOTOSENSITIVE EPILEPSY:
 This extension makes the screen flash rapidly, which can trigger seizures in
