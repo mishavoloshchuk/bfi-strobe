@@ -1,4 +1,4 @@
-Browser BFI — Reverse v1.6
+Browser BFI — Reverse v1.7
 
 WARNING - PHOTOSENSITIVE EPILEPSY:
 This extension makes the screen flash rapidly, which can trigger seizures in
@@ -24,6 +24,15 @@ Brightness compensation:
 - Dark and mid tones keep their apparent brightness. Bright areas clip and still
   look dimmer, because the display can't go above its own white. Raising the
   display's brightness helps with those.
+
+Sync to video frames:
+- Tick "Sync to video frames" to flash each video frame once instead of using a
+  fixed pattern. "Visible frames" sets how many screen refreshes it stays lit;
+  "Out of total" is not used. Untick it to go back to the fixed pattern.
+- The screen's refresh rate must be higher than the video's frame rate, or there
+  is no room for black. 60 fps video on a 120 Hz screen works best. 24-30 fps
+  video flickers heavily.
+- Paused and stalled videos stay visible. Not available in full-page mode.
 
 Install/update:
 1. Unzip.

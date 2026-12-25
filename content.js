@@ -4,6 +4,13 @@
   // Approximate display gamma, used to convert light output to CSS brightness.
   const DISPLAY_GAMMA = 2.2;
 
+  // A playing video with no new frame for this many refreshes counts as stalled.
+  const STALL_LIMIT = 30;
+
+  // Average the video frame length over about this many video frames, so that
+  // timing jitter doesn't make the compensated brightness wobble.
+  const CYCLE_SAMPLES = 100;
+
   // How often (in frames) to look for videos added to or removed from the page.
   const SCAN_INTERVAL = 60;
 
@@ -12,13 +19,19 @@
   let totalFrames = 0;
   let visibleFrames = 0;
   let fullPage = false;
+  let syncToVideo = false;
+  let compensateBrightness = false;
   let visibleBrightness = 1;
   let overlay = null;
   let frameIndex = 0;
   let framesUntilScan = 0;
   let rafId = 0;
 
-  // video element -> { baseFilter, saved inline styles }
+  // video element -> { baseFilter, saved inline styles, and when synced:
+  //   age: screen refreshes since the last new video frame,
+  //   cycle: average refreshes per video frame (0 until measured),
+  //   samples: number of measurements in that average, up to CYCLE_SAMPLES,
+  //   callbackId: pending requestVideoFrameCallback }
   const videos = new Map();
 
   function shadowRootOf(el) {
@@ -43,18 +56,44 @@
     const { style } = video;
     const computedFilter = getComputedStyle(video).filter;
 
-    videos.set(video, {
+    const state = {
       baseFilter: computedFilter === "none" ? "" : computedFilter,
       saved: ["filter", "transition"].map((name) => [
         name,
         style.getPropertyValue(name),
         style.getPropertyPriority(name)
-      ])
-    });
+      ]),
+      age: Infinity,
+      cycle: 0,
+      samples: 0,
+      callbackId: 0
+    };
+    videos.set(video, state);
+    if (syncToVideo) watchFrames(video, state);
+  }
+
+  function watchFrames(video, state) {
+    // Without this API the video falls back to the fixed pattern.
+    if (!video.requestVideoFrameCallback) return;
+
+    // These callbacks run just before the animation frame callbacks of the same
+    // refresh, so tick() sees age 0 on the refresh that reports a new frame.
+    const onFrame = () => {
+      if (state.age <= STALL_LIMIT) {
+        state.samples = Math.min(state.samples + 1, CYCLE_SAMPLES);
+        state.cycle += (state.age - state.cycle) / state.samples;
+      }
+      state.age = 0;
+      state.callbackId = video.requestVideoFrameCallback(onFrame);
+    };
+    state.callbackId = video.requestVideoFrameCallback(onFrame);
   }
 
   function restoreVideo(video) {
-    for (const [name, value, priority] of videos.get(video).saved) {
+    const { saved, callbackId } = videos.get(video);
+    if (callbackId) video.cancelVideoFrameCallback(callbackId);
+
+    for (const [name, value, priority] of saved) {
       // An empty value removes the property.
       video.style.setProperty(name, value, priority);
     }
@@ -68,6 +107,23 @@
     for (const video of findVideos(document)) {
       if (!videos.has(video)) captureVideo(video);
     }
+  }
+
+  // Showing 1/ratio of the frames emits 1/ratio of the light. CSS brightness
+  // scales gamma-encoded values, so the factor needed is ratio^(1/gamma).
+  function brightnessFor(ratio) {
+    if (!compensateBrightness || ratio <= 1) return 1;
+    return Number((ratio ** (1 / DISPLAY_GAMMA)).toFixed(2));
+  }
+
+  function syncedBrightness(video, state) {
+    // Paused, ended and stalled videos stay visible instead of going black.
+    if (video.paused || video.ended) state.age = Infinity;
+    if (state.age > STALL_LIMIT) return 1;
+
+    const isVisible = state.age < visibleFrames;
+    state.age++;
+    return isVisible ? brightnessFor(state.cycle / visibleFrames) : 0;
   }
 
   function showOverlay() {
@@ -119,12 +175,15 @@
     // brightness(0) paints the video itself black, so whatever is behind it
     // never shows through. Visible frames keep a brightness filter too, so the
     // video stays on the same rendering path.
-    const strobe = `brightness(${isBlack ? 0 : visibleBrightness})`;
+    for (const [video, state] of videos) {
+      const brightness = state.callbackId
+        ? syncedBrightness(video, state)
+        : isBlack ? 0 : visibleBrightness;
+      const strobe = `brightness(${brightness})`;
 
-    for (const [video, { baseFilter }] of videos) {
       // A page-defined transition would smear the on/off steps.
       video.style.setProperty("transition", "none", "important");
-      video.style.setProperty("filter", `${baseFilter} ${strobe}`.trim(), "important");
+      video.style.setProperty("filter", `${state.baseFilter} ${strobe}`.trim(), "important");
     }
   }
 
@@ -158,21 +217,22 @@
     rafId = requestAnimationFrame(tick);
   }
 
-  function setMode({ visible, total, fullPage: useFullPage, compensate }) {
+  function setMode({ visible, total, fullPage: useFullPage, compensate, sync }) {
     stop();
 
-    // With no black frames in the cycle there is nothing to strobe.
-    if (!(visible >= 1 && visible < total)) return;
-
     fullPage = Boolean(useFullPage);
+    // The full-page overlay isn't tied to any one video.
+    syncToVideo = Boolean(sync) && !fullPage;
+
+    // With no black frames in the cycle there is nothing to strobe. When synced,
+    // the video's own frame rate sets the cycle length instead of total.
+    if (!(visible >= 1 && (syncToVideo || visible < total))) return;
+
     // The top frame's overlay already covers embedded frames.
     if (fullPage && window !== window.top) return;
 
-    // Showing V of N frames emits V/N of the light. CSS brightness scales
-    // gamma-encoded values, so the factor needed is (N/V)^(1/gamma).
-    visibleBrightness = compensate
-      ? Number(((total / visible) ** (1 / DISPLAY_GAMMA)).toFixed(3))
-      : 1;
+    compensateBrightness = Boolean(compensate);
+    visibleBrightness = brightnessFor(total / visible);
 
     visibleFrames = visible;
     totalFrames = total;
@@ -195,13 +255,14 @@
   });
 
   chrome.storage.local.get(
-    { bfiVisible: 1, bfiTotal: 1, bfiFullPage: false, bfiCompensate: false },
-    ({ bfiVisible, bfiTotal, bfiFullPage, bfiCompensate }) => {
+    { bfiVisible: 1, bfiTotal: 1, bfiFullPage: false, bfiCompensate: false, bfiSync: false },
+    ({ bfiVisible, bfiTotal, bfiFullPage, bfiCompensate, bfiSync }) => {
       setMode({
         visible: bfiVisible,
         total: bfiTotal,
         fullPage: bfiFullPage,
-        compensate: bfiCompensate
+        compensate: bfiCompensate,
+        sync: bfiSync
       });
     }
   );

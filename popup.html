@@ -16,6 +16,8 @@ input{margin:0}
 .check{margin-top:10px}
 .note{margin-top:10px;line-height:1.4;opacity:.72;font-size:11px}
 .warning{margin:0 0 12px;padding:8px;border:1px solid #d97706;border-radius:6px;background:#d9770622;font-size:11px;line-height:1.4}
+fieldset:disabled,label:has(input:disabled){opacity:.45}
+fieldset:disabled label{opacity:1}
 </style>
 </head>
 <body>
@@ -30,7 +32,7 @@ input{margin:0}
 <label><input type="radio" name="visible" value="4"> 4</label>
 <label><input type="radio" name="visible" value="8"> 8</label>
 </fieldset>
-<fieldset>
+<fieldset id="total-fields">
 <legend>Out of total</legend>
 <label><input type="radio" name="total" value="1" checked> 1</label>
 <label><input type="radio" name="total" value="2"> 2</label>
@@ -39,10 +41,11 @@ input{margin:0}
 </fieldset>
 </div>
 <div id="summary"></div>
+<label class="check"><input type="checkbox" name="sync"> Sync to video frames</label>
 <label class="check"><input type="checkbox" name="fullPage"> Strobe full page</label>
 <label class="check"><input type="checkbox" name="compensate"> Compensate brightness</label>
 </form>
-<div class="note">By default only videos strobe. Use full page if a video isn't picked up. Brightness compensation loses detail in bright areas.</div>
+<div class="note">By default only videos strobe. Use full page if a video isn't picked up. Sync flashes each video frame once and needs a screen refresh rate above the video's frame rate. Brightness compensation loses detail in bright areas.</div>
 <script src="popup.js"></script>
 </body>
 </html>
