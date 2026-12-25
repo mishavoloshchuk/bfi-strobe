@@ -1,4 +1,4 @@
-Browser BFI — Reverse v1.7
+Browser BFI — Reverse v1.8
 
 WARNING - PHOTOSENSITIVE EPILEPSY:
 This extension makes the screen flash rapidly, which can trigger seizures in
@@ -17,6 +17,11 @@ Video-only strobing:
 Full-page strobing:
 - Tick "Strobe full page" in the popup if a video isn't picked up. A black
   overlay then strobes over the whole page, including in fullscreen.
+
+Brightness between frames:
+- The slider sets how bright the in-between frames are: 0% is black, 100% is
+  unchanged (strobing off). Raising it reduces flicker and darkening, but motion
+  gets less clear. Works in every mode.
 
 Brightness compensation:
 - Tick "Compensate brightness" to brighten the visible frames to make up for the

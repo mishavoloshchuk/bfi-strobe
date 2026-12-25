@@ -22,6 +22,8 @@
   let syncToVideo = false;
   let compensateBrightness = false;
   let visibleBrightness = 1;
+  // Brightness of the frames in between: 0 is black, 1 is unchanged.
+  let darkBrightness = 0;
   let overlay = null;
   let frameIndex = 0;
   let framesUntilScan = 0;
@@ -109,11 +111,15 @@
     }
   }
 
-  // Showing 1/ratio of the frames emits 1/ratio of the light. CSS brightness
-  // scales gamma-encoded values, so the factor needed is ratio^(1/gamma).
+  // Brightness for visible frames when 1 in every `ratio` frames is visible.
+  // To keep the average light unchanged, a visible frame has to add the light
+  // its (ratio - 1) dark frames are missing. CSS brightness scales gamma-encoded
+  // values, so convert to light and back.
   function brightnessFor(ratio) {
     if (!compensateBrightness || ratio <= 1) return 1;
-    return Number((ratio ** (1 / DISPLAY_GAMMA)).toFixed(2));
+    const darkLight = darkBrightness ** DISPLAY_GAMMA;
+    const light = 1 + (ratio - 1) * (1 - darkLight);
+    return Number((light ** (1 / DISPLAY_GAMMA)).toFixed(2));
   }
 
   function syncedBrightness(video, state) {
@@ -123,7 +129,7 @@
 
     const isVisible = state.age < visibleFrames;
     state.age++;
-    return isVisible ? brightnessFor(state.cycle / visibleFrames) : 0;
+    return isVisible ? brightnessFor(state.cycle / visibleFrames) : darkBrightness;
   }
 
   function showOverlay() {
@@ -154,21 +160,23 @@
       });
     }
 
-    overlay.style.backdropFilter =
-      visibleBrightness === 1 ? "none" : `brightness(${visibleBrightness})`;
-
     if (!overlay.isConnected) document.documentElement.appendChild(overlay);
     if (!overlay.matches(":popover-open")) overlay.showPopover();
   }
 
-  function setBlackState(isBlack) {
+  function setDarkState(isDark) {
     if (fullPage) {
       showOverlay();
-      // When compensating, visible frames keep the overlay opaque but give it a
-      // transparent background, so its backdrop filter can brighten the page.
-      const brighten = !isBlack && visibleBrightness !== 1;
-      overlay.style.opacity = isBlack || brighten ? "1" : "0";
-      overlay.style.background = brighten ? "transparent" : "#000";
+      if (visibleBrightness === 1) {
+        overlay.style.opacity = String(isDark ? 1 - darkBrightness : 0);
+      } else {
+        // Brightening needs a backdrop filter, which only applies while the
+        // overlay is opaque, so dim with the filter too instead of opacity.
+        const brightness = isDark ? darkBrightness : visibleBrightness;
+        overlay.style.opacity = "1";
+        overlay.style.background = brightness === 0 ? "#000" : "transparent";
+        overlay.style.backdropFilter = `brightness(${brightness})`;
+      }
       return;
     }
 
@@ -178,7 +186,7 @@
     for (const [video, state] of videos) {
       const brightness = state.callbackId
         ? syncedBrightness(video, state)
-        : isBlack ? 0 : visibleBrightness;
+        : isDark ? darkBrightness : visibleBrightness;
       const strobe = `brightness(${brightness})`;
 
       // A page-defined transition would smear the on/off steps.
@@ -195,6 +203,7 @@
     rafId = 0;
 
     overlay?.remove();
+    overlay = null;
     for (const video of [...videos.keys()]) restoreVideo(video);
   }
 
@@ -209,15 +218,15 @@
 
     // Reverse BFI:
     // the first visibleFrames of each cycle are shown;
-    // all remaining frames are black.
+    // all remaining frames are black, or dimmed to darkBrightness.
     const isVisibleFrame = (frameIndex % totalFrames) < visibleFrames;
-    setBlackState(!isVisibleFrame);
+    setDarkState(!isVisibleFrame);
 
     frameIndex++;
     rafId = requestAnimationFrame(tick);
   }
 
-  function setMode({ visible, total, fullPage: useFullPage, compensate, sync }) {
+  function setMode({ visible, total, fullPage: useFullPage, compensate, sync, darkLevel }) {
     stop();
 
     fullPage = Boolean(useFullPage);
@@ -227,10 +236,12 @@
     // With no black frames in the cycle there is nothing to strobe. When synced,
     // the video's own frame rate sets the cycle length instead of total.
     if (!(visible >= 1 && (syncToVideo || visible < total))) return;
+    if (darkLevel >= 100) return;
 
     // The top frame's overlay already covers embedded frames.
     if (fullPage && window !== window.top) return;
 
+    darkBrightness = darkLevel / 100;
     compensateBrightness = Boolean(compensate);
     visibleBrightness = brightnessFor(total / visible);
 
@@ -255,14 +266,22 @@
   });
 
   chrome.storage.local.get(
-    { bfiVisible: 1, bfiTotal: 1, bfiFullPage: false, bfiCompensate: false, bfiSync: false },
-    ({ bfiVisible, bfiTotal, bfiFullPage, bfiCompensate, bfiSync }) => {
+    {
+      bfiVisible: 1,
+      bfiTotal: 1,
+      bfiFullPage: false,
+      bfiCompensate: false,
+      bfiSync: false,
+      bfiDarkLevel: 0
+    },
+    (stored) => {
       setMode({
-        visible: bfiVisible,
-        total: bfiTotal,
-        fullPage: bfiFullPage,
-        compensate: bfiCompensate,
-        sync: bfiSync
+        visible: stored.bfiVisible,
+        total: stored.bfiTotal,
+        fullPage: stored.bfiFullPage,
+        compensate: stored.bfiCompensate,
+        sync: stored.bfiSync,
+        darkLevel: stored.bfiDarkLevel
       });
     }
   );
