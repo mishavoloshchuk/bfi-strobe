@@ -11,6 +11,14 @@
   // timing jitter doesn't make the compensated brightness wobble.
   const CYCLE_SAMPLES = 100;
 
+  // Steady rhythm: how strongly each video frame's arrival pulls the beat, and
+  // how far (in refreshes) a flash may be off the beat before it is moved.
+  const BEAT_GAIN = 0.05;
+  const BEAT_TOLERANCE = 0.75;
+
+  // Speed changes smaller than this ratio aren't worth making.
+  const MIN_SPEED_STEP = 0.0002;
+
   // How often (in frames) to look for videos added to or removed from the page.
   const SCAN_INTERVAL = 60;
 
@@ -25,16 +33,87 @@
   // Brightness of the frames in between: 0 is black, 1 is unchanged.
   let darkBrightness = 0;
   let overlay = null;
+  let steadyRhythm = false;
+  let useAnimation = false;
+  let maxSpeedChange = 0;
+  let keepPitch = true;
   let frameIndex = 0;
+  let refreshIndex = 0;
+  let refresh = createPeriodEstimator();
   let framesUntilScan = 0;
   let rafId = 0;
 
-  // video element -> { baseFilter, saved inline styles, and when synced:
-  //   age: screen refreshes since the last new video frame,
-  //   cycle: average refreshes per video frame (0 until measured),
-  //   samples: number of measurements in that average, up to CYCLE_SAMPLES,
-  //   callbackId: pending requestVideoFrameCallback }
+  // video element -> state; see captureVideo().
   const videos = new Map();
+
+  // Measures the length of a regular beat (screen refreshes, video frames) from
+  // timestamps in ms, some of which may be missing or slightly off.
+  function createPeriodEstimator() {
+    let last = null;
+    let deltas = [];
+    let start = 0;
+    let count = 0;
+    let misfit = 0;
+    let averageSteps = 1;
+    let isKnown = false;
+
+    const estimator = {
+      period: 0,
+      isReady: () => isKnown && misfit < 0.15,
+      isPrecise: () => count >= 120 && misfit < 0.15,
+
+      // Returns how many beats passed since the last call, or 0 after a jump.
+      add(time) {
+        const delta = last === null ? 0 : time - last;
+        last = time;
+
+        // After a pause or seek, keep the known period but measure afresh.
+        if (delta <= 0 || delta > 1000) {
+          start = time;
+          count = 0;
+          return 0;
+        }
+
+        if (!estimator.period) {
+          deltas.push(delta);
+          if (deltas.length === 9) {
+            estimator.period = deltas.sort((a, b) => a - b)[4];
+            start = time;
+          }
+          return 1;
+        }
+
+        const steps = Math.max(1, Math.round(delta / estimator.period));
+        const isOff = Math.abs(delta / estimator.period - steps) > 0.25;
+        misfit += ((isOff ? 1 : 0) - misfit) * 0.05;
+        averageSteps += (Math.min(steps, 3) - averageSteps) * 0.1;
+
+        // The rate itself changed, for example a phone going from 120 to 60 Hz.
+        if (misfit > 0.4 || averageSteps > 1.8) {
+          estimator.period = 0;
+          isKnown = false;
+          deltas = [];
+          count = 0;
+          misfit = 0;
+          averageSteps = 1;
+          return steps;
+        }
+
+        count += steps;
+        if (count >= 10) {
+          estimator.period = (time - start) / count;
+          isKnown = true;
+        }
+        if (count >= 4000) {
+          // Forget the older half so the estimate can follow slow changes.
+          count = 2000;
+          start = time - count * estimator.period;
+        }
+        return steps;
+      }
+    };
+    return estimator;
+  }
 
   function shadowRootOf(el) {
     if (el.shadowRoot) return el.shadowRoot;
@@ -65,10 +144,29 @@
         style.getPropertyValue(name),
         style.getPropertyPriority(name)
       ]),
+      // Screen refreshes since the last new video frame.
       age: Infinity,
+      // Average refreshes per video frame, and how many measurements it covers.
       cycle: 0,
       samples: 0,
-      callbackId: 0
+      callbackId: 0,
+
+      // Steady rhythm. Positions are counted in screen refreshes.
+      frames: createPeriodEstimator(),
+      newFrameTime: null, // media time of a frame tick() hasn't handled yet
+      beat: null, // when the current video frame should have arrived
+      nextFlash: null,
+      flashStart: -Infinity,
+      flashBeat: 0, // where the last flash was scheduled, even if it ran late
+
+      animation: null,
+      animationKey: "",
+
+      // Speed adjustment.
+      baseRate: 0,
+      setRate: 0,
+      rejectedRates: 0,
+      savedPitch: true
     };
     videos.set(video, state);
     if (syncToVideo) watchFrames(video, state);
@@ -80,20 +178,24 @@
 
     // These callbacks run just before the animation frame callbacks of the same
     // refresh, so tick() sees age 0 on the refresh that reports a new frame.
-    const onFrame = () => {
+    const onFrame = (_now, metadata) => {
       if (state.age <= STALL_LIMIT) {
         state.samples = Math.min(state.samples + 1, CYCLE_SAMPLES);
         state.cycle += (state.age - state.cycle) / state.samples;
       }
       state.age = 0;
+      state.newFrameTime = metadata.mediaTime * 1000;
       state.callbackId = video.requestVideoFrameCallback(onFrame);
     };
     state.callbackId = video.requestVideoFrameCallback(onFrame);
   }
 
   function restoreVideo(video) {
-    const { saved, callbackId } = videos.get(video);
+    const state = videos.get(video);
+    const { saved, callbackId } = state;
     if (callbackId) video.cancelVideoFrameCallback(callbackId);
+    stopAnimation(state);
+    restoreSpeed(video, state);
 
     for (const [name, value, priority] of saved) {
       // An empty value removes the property.
@@ -122,14 +224,167 @@
     return Number((light ** (1 / DISPLAY_GAMMA)).toFixed(2));
   }
 
-  function syncedBrightness(video, state) {
-    // Paused, ended and stalled videos stay visible instead of going black.
+  function isStalled(video, state) {
     if (video.paused || video.ended) state.age = Infinity;
-    if (state.age > STALL_LIMIT) return 1;
+    return state.age > STALL_LIMIT;
+  }
 
-    const isVisible = state.age < visibleFrames;
-    state.age++;
-    return isVisible ? brightnessFor(state.cycle / visibleFrames) : darkBrightness;
+  // Flashes as soon as each new video frame is reported.
+  function directBrightness(state) {
+    return state.age < visibleFrames
+      ? brightnessFor(state.cycle / visibleFrames)
+      : darkBrightness;
+  }
+
+  // Moves the beat towards where video frames actually arrive.
+  function followFrames(state, ratio) {
+    if (state.newFrameTime === null) return;
+
+    const steps = state.frames.add(state.newFrameTime);
+    state.newFrameTime = null;
+    if (!ratio) return;
+
+    const expected = state.beat + steps * ratio;
+    const error = refreshIndex - expected;
+    if (state.beat === null || steps === 0 || Math.abs(error) > ratio + 1) {
+      state.beat = refreshIndex;
+    } else {
+      state.beat = expected + error * BEAT_GAIN;
+    }
+  }
+
+  // Advances the flash schedule by one flash. It keeps an even spacing and only
+  // moves by a refresh once it has clearly drifted away from the video.
+  function scheduleNextFlash(state, ratio) {
+    let step = Math.round(ratio);
+
+    // Aim for the middle of a video frame, so that a frame arriving slightly
+    // early or late is still the one that gets flashed.
+    const offset = Math.floor((step - visibleFrames + 1) / 2);
+    const distance = state.beat + offset - (state.nextFlash + step);
+    const error = distance - Math.round(distance / ratio) * ratio;
+    if (error > BEAT_TOLERANCE) step++;
+    else if (error < -BEAT_TOLERANCE) step--;
+
+    state.nextFlash += Math.max(1, step);
+  }
+
+  // Flashes on an even beat. Returns null until the beat is known.
+  function steadyFlash(video, state) {
+    const ratio = refresh.isReady() && state.frames.isReady()
+      ? state.frames.period / video.playbackRate / refresh.period
+      : 0;
+    followFrames(state, ratio);
+
+    if (!ratio || state.beat === null) {
+      state.beat = null;
+      state.nextFlash = null;
+      return null;
+    }
+
+    const wholeRatio = Math.round(ratio);
+    const isWhole = Math.abs(ratio - wholeRatio) < 0.05;
+    // Too few refreshes per video frame to fit a dark one.
+    if (wholeRatio <= visibleFrames) return { brightness: 1 };
+
+    if (state.nextFlash === null) state.nextFlash = refreshIndex;
+    if (refreshIndex >= state.nextFlash) {
+      state.flashStart = refreshIndex;
+      while (state.nextFlash <= refreshIndex) {
+        state.flashBeat = state.nextFlash;
+        scheduleNextFlash(state, ratio);
+      }
+    }
+
+    const lit = brightnessFor((isWhole ? wholeRatio : ratio) / visibleFrames);
+    return {
+      brightness: refreshIndex < state.flashStart + visibleFrames
+        ? lit
+        : darkBrightness,
+      // Only an even beat can be handed over to a repeating animation.
+      loop: isWhole ? { lit, start: state.flashBeat, length: wholeRatio } : null
+    };
+  }
+
+  // Lets the browser repeat the flash on its own, which it can do without
+  // waiting for the page's code. Only corrects it when it drifts.
+  function runAnimation(video, state, { lit, start, length }, now) {
+    const duration = length * refresh.period;
+    const key = [lit, darkBrightness, visibleFrames, length].join();
+    const timing = state.animation?.effect.getTiming();
+
+    if (key !== state.animationKey ||
+        Math.abs(timing.duration / duration - 1) > 0.0001) {
+      stopAnimation(state);
+      const filter = (level) => `${state.baseFilter} brightness(${level})`.trim();
+      const hold = "steps(1, end)";
+      state.animation = video.animate(
+        [
+          { filter: filter(lit), offset: 0, easing: hold },
+          { filter: filter(darkBrightness), offset: visibleFrames / length, easing: hold },
+          { filter: filter(darkBrightness), offset: 1 }
+        ],
+        { duration, iterations: Infinity }
+      );
+      state.animationKey = key;
+    }
+
+    // Switch halfway between refreshes, where timing noise can't matter.
+    const startTime = now - (refreshIndex - start + 0.5) * refresh.period;
+    const { animation } = state;
+    const distance = startTime - animation.startTime;
+    const error = distance - Math.round(distance / duration) * duration;
+    if (animation.startTime === null || Math.abs(error) > refresh.period / 4) {
+      animation.startTime = startTime;
+    }
+  }
+
+  function stopAnimation(state) {
+    state.animation?.cancel();
+    state.animation = null;
+    state.animationKey = "";
+  }
+
+  // Nudges the playback speed so that each video frame lasts a whole number of
+  // screen refreshes, if that takes no more than the allowed change.
+  function adjustSpeed(video, state) {
+    if (!maxSpeedChange || !Number.isFinite(video.duration)) return;
+    if (!refresh.isPrecise() || !state.frames.isPrecise()) return;
+
+    if (video.playbackRate !== state.setRate) {
+      // The page or the user changed the speed. If the page keeps undoing the
+      // adjustment, leave this video alone.
+      if (state.setRate && video.playbackRate === state.baseRate) {
+        state.rejectedRates++;
+      }
+      if (!state.setRate) state.savedPitch = video.preservesPitch;
+      state.baseRate = video.playbackRate;
+      state.setRate = video.playbackRate;
+    }
+    if (state.rejectedRates >= 3 || !state.baseRate) return;
+
+    const ratio = state.frames.period / state.baseRate / refresh.period;
+    // Take the smaller of speeding up or slowing down. Near a tie, prefer
+    // speeding up so that measurement noise can't flip the choice.
+    const minimum = visibleFrames + 1;
+    const faster = ratio / Math.max(Math.floor(ratio), minimum);
+    const slower = ratio / Math.max(Math.ceil(ratio), minimum);
+    const change = Math.abs(faster - 1) <= Math.abs(slower - 1) * 1.1 ? faster : slower;
+    const rate = Math.abs(change - 1) <= maxSpeedChange
+      ? state.baseRate * change
+      : state.baseRate;
+
+    if (Math.abs(rate / video.playbackRate - 1) > MIN_SPEED_STEP) {
+      video.preservesPitch = keepPitch;
+      video.playbackRate = rate;
+      state.setRate = video.playbackRate;
+    }
+  }
+
+  function restoreSpeed(video, state) {
+    if (!state.setRate) return;
+    if (video.playbackRate === state.setRate) video.playbackRate = state.baseRate;
+    video.preservesPitch = state.savedPitch;
   }
 
   function showOverlay() {
@@ -164,7 +419,7 @@
     if (!overlay.matches(":popover-open")) overlay.showPopover();
   }
 
-  function setDarkState(isDark) {
+  function setDarkState(isDark, now) {
     if (fullPage) {
       showOverlay();
       if (visibleBrightness === 1) {
@@ -184,20 +439,50 @@
     // never shows through. Visible frames keep a brightness filter too, so the
     // video stays on the same rendering path.
     for (const [video, state] of videos) {
-      const brightness = state.callbackId
-        ? syncedBrightness(video, state)
-        : isDark ? darkBrightness : visibleBrightness;
-      const strobe = `brightness(${brightness})`;
+      let brightness = isDark ? darkBrightness : visibleBrightness;
+      let loop = null;
+
+      if (state.callbackId) {
+        if (isStalled(video, state)) {
+          // Paused, ended and stalled videos stay visible instead of dark.
+          brightness = 1;
+          state.newFrameTime = null;
+          state.beat = null;
+          state.nextFlash = null;
+        } else {
+          const flash = steadyRhythm ? steadyFlash(video, state) : null;
+          brightness = flash ? flash.brightness : directBrightness(state);
+          loop = flash?.loop;
+          state.age++;
+        }
+      } else if (refresh.isReady()) {
+        loop = {
+          lit: visibleBrightness,
+          start: refreshIndex - (refreshIndex % totalFrames),
+          length: totalFrames
+        };
+      }
+
+      const isAnimated = Boolean(useAnimation && loop);
+      if (isAnimated) runAnimation(video, state, loop, now);
+      else stopAnimation(state);
 
       // A page-defined transition would smear the on/off steps.
       video.style.setProperty("transition", "none", "important");
-      video.style.setProperty("filter", `${state.baseFilter} ${strobe}`.trim(), "important");
+      // An !important filter would override the animation.
+      video.style.setProperty(
+        "filter",
+        `${state.baseFilter} brightness(${isAnimated ? 1 : brightness})`.trim(),
+        isAnimated ? "" : "important"
+      );
     }
   }
 
   function stop() {
     totalFrames = 0;
     frameIndex = 0;
+    refreshIndex = 0;
+    refresh = createPeriodEstimator();
 
     if (rafId) cancelAnimationFrame(rafId);
     rafId = 0;
@@ -207,12 +492,20 @@
     for (const video of [...videos.keys()]) restoreVideo(video);
   }
 
-  function tick() {
+  function tick(now) {
     if (!totalFrames) return;
+
+    // Counts refreshes the page was too busy to handle, too.
+    refreshIndex += Math.max(1, refresh.add(now));
 
     if (!fullPage && framesUntilScan <= 0) {
       scanVideos();
       framesUntilScan = SCAN_INTERVAL;
+      if (syncToVideo && steadyRhythm) {
+        for (const [video, state] of videos) {
+          if (state.callbackId && !isStalled(video, state)) adjustSpeed(video, state);
+        }
+      }
     }
     framesUntilScan--;
 
@@ -220,7 +513,7 @@
     // the first visibleFrames of each cycle are shown;
     // all remaining frames are black, or dimmed to darkBrightness.
     const isVisibleFrame = (frameIndex % totalFrames) < visibleFrames;
-    setDarkState(!isVisibleFrame);
+    setDarkState(!isVisibleFrame, now);
 
     frameIndex++;
     rafId = requestAnimationFrame(tick);
@@ -233,7 +526,11 @@
     fullPage: useFullPage,
     compensate,
     sync,
-    darkLevel
+    darkLevel,
+    steady,
+    animate,
+    maxSpeed,
+    pitch
   }) {
     stop();
     if (!enabled) return;
@@ -253,6 +550,11 @@
     darkBrightness = darkLevel / 100;
     compensateBrightness = Boolean(compensate);
     visibleBrightness = brightnessFor(total / visible);
+
+    steadyRhythm = Boolean(steady);
+    useAnimation = Boolean(animate);
+    maxSpeedChange = maxSpeed / 100;
+    keepPitch = Boolean(pitch);
 
     visibleFrames = visible;
     totalFrames = total;
@@ -282,7 +584,11 @@
       bfiFullPage: false,
       bfiCompensate: false,
       bfiSync: true,
-      bfiDarkLevel: 25
+      bfiDarkLevel: 25,
+      bfiSteady: false,
+      bfiAnimate: true,
+      bfiMaxSpeed: 0.5,
+      bfiKeepPitch: true
     },
     (stored) => {
       setMode({
@@ -292,7 +598,11 @@
         fullPage: stored.bfiFullPage,
         compensate: stored.bfiCompensate,
         sync: stored.bfiSync,
-        darkLevel: stored.bfiDarkLevel
+        darkLevel: stored.bfiDarkLevel,
+        steady: stored.bfiSteady,
+        animate: stored.bfiAnimate,
+        maxSpeed: stored.bfiMaxSpeed,
+        pitch: stored.bfiKeepPitch
       });
     }
   );

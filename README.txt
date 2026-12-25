@@ -1,4 +1,4 @@
-Browser BFI — Reverse v1.9
+Browser BFI — Reverse v1.10.1
 
 WARNING - PHOTOSENSITIVE EPILEPSY:
 This extension makes the screen flash rapidly, which can trigger seizures in
@@ -34,12 +34,26 @@ Brightness compensation:
   display's brightness helps with those.
 
 Sync to video frames:
-- On by default. Flashes each video frame once instead of using a fixed pattern. "Visible frames" sets how many screen refreshes it stays lit;
-  "Out of total" is not used. Untick it to use the fixed pattern.
+- On by default. Flashes each video frame once instead of using a fixed pattern.
+  "Visible frames" sets how many screen refreshes it stays lit; "Out of total"
+  is not used. Untick it to use the fixed pattern.
 - The screen's refresh rate must be higher than the video's frame rate, or there
   is no room for black. 60 fps video on a 120 Hz screen works best. 24-30 fps
   video flickers heavily.
 - Paused and stalled videos stay visible. Not available in full-page mode.
+
+Advanced settings:
+- Steady rhythm (off by default, needs sync): flashes on an even beat that follows the video, so
+  a late video frame doesn't cause a blip.
+- Run as browser animation: lets the browser repeat the flashes by itself, so
+  they stay even while the page is busy. Used when each video frame lasts a whole
+  number of screen refreshes, and for the fixed pattern. With sync on, it needs
+  steady rhythm. Not for full page.
+- Speed adjustment (needs steady rhythm): changes the video speed, up to the
+  chosen limit, so each video frame lasts a whole number of screen refreshes.
+  Examples: 23.976 fps on 120 Hz needs 0.1%, 24 fps on 60 Hz needs 17%, 25 fps
+  on 60 Hz needs 20%. Skipped for live streams and sites that reset the speed.
+- Keep original pitch: if unticked, the sound's pitch changes with the speed.
 
 Install/update:
 1. Unzip.

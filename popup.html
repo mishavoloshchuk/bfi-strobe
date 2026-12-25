@@ -15,9 +15,12 @@ label{display:flex;align-items:center;gap:6px}
 input{margin:0}
 .slider{display:block;margin-top:14px;font-weight:600}
 .slider input{display:block;width:100%;margin-top:6px}
-#dark-value{font-weight:400}
+#dark-value,#speed-value{font-weight:400}
 .switch{margin-bottom:12px;font-weight:600}
 .check{margin-top:10px}
+.hint{margin:4px 0 0;line-height:1.4;opacity:.72;font-size:11px}
+details{margin-top:14px}
+details summary{cursor:pointer;font-weight:600}
 .note{margin-top:10px;line-height:1.4;opacity:.72;font-size:11px}
 .warning{margin:0 0 12px;padding:8px;border:1px solid #d97706;border-radius:6px;background:#d9770622;font-size:11px;line-height:1.4}
 fieldset:disabled,label:has(input:disabled){opacity:.45}
@@ -53,6 +56,19 @@ fieldset:disabled label{opacity:1}
 <label class="check"><input type="checkbox" name="sync" checked> Sync to video frames</label>
 <label class="check"><input type="checkbox" name="fullPage"> Strobe full page</label>
 <label class="check"><input type="checkbox" name="compensate"> Compensate brightness</label>
+<details>
+<summary>Advanced settings</summary>
+<label class="check"><input type="checkbox" name="steady"> Steady rhythm</label>
+<div class="hint">Flash on an even beat that follows the video, so late frames don't cause blips.</div>
+<label class="check"><input type="checkbox" name="animate" checked> Run as browser animation</label>
+<div class="hint">Keeps flashing evenly while the page is busy.</div>
+<label class="slider">
+<span>Speed adjustment <span id="speed-value"></span></span>
+<input type="range" name="maxSpeed" min="0" max="25" step="0.5" value="0.5">
+</label>
+<div class="hint">Changes video speed, within this limit, so its frames fit the screen's refresh rate. 0.5% covers small mismatches like 23.976 or 29.97 fps; 24 fps on a 60 Hz screen needs 17%.</div>
+<label class="check"><input type="checkbox" name="pitch" checked> Keep original pitch</label>
+</details>
 </form>
 <div class="note">By default only videos strobe. Use full page if a video isn't picked up. Sync flashes each video frame once and needs a screen refresh rate above the video's frame rate. Brightness compensation loses detail in bright areas.</div>
 <script src="popup.js"></script>
