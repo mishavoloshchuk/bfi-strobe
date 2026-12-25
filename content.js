@@ -7,7 +7,10 @@
   // How often (in frames) to look for videos added to or removed from the page.
   const SCAN_INTERVAL = 60;
 
-  let divisor = 0;
+  // Out of every `totalFrames` frames, the first `visibleFrames` are shown.
+  // totalFrames is 0 while strobing is off.
+  let totalFrames = 0;
+  let visibleFrames = 0;
   let fullPage = false;
   let visibleBrightness = 1;
   let overlay = null;
@@ -126,7 +129,7 @@
   }
 
   function stop() {
-    divisor = 0;
+    totalFrames = 0;
     frameIndex = 0;
 
     if (rafId) cancelAnimationFrame(rafId);
@@ -137,7 +140,7 @@
   }
 
   function tick() {
-    if (!divisor) return;
+    if (!totalFrames) return;
 
     if (!fullPage && framesUntilScan <= 0) {
       scanVideos();
@@ -146,39 +149,40 @@
     framesUntilScan--;
 
     // Reverse BFI:
-    // one visible frame per N display/browser frames;
+    // the first visibleFrames of each cycle are shown;
     // all remaining frames are black.
-    const isVisibleFrame = (frameIndex % divisor) === 0;
+    const isVisibleFrame = (frameIndex % totalFrames) < visibleFrames;
     setBlackState(!isVisibleFrame);
 
     frameIndex++;
     rafId = requestAnimationFrame(tick);
   }
 
-  function setMode(value, useFullPage, compensate) {
+  function setMode({ visible, total, fullPage: useFullPage, compensate }) {
     stop();
 
-    const next = Number(value);
-    if (!Number.isInteger(next) || next < 2 || next > 8) return;
+    // With no black frames in the cycle there is nothing to strobe.
+    if (!(visible >= 1 && visible < total)) return;
 
     fullPage = Boolean(useFullPage);
     // The top frame's overlay already covers embedded frames.
     if (fullPage && window !== window.top) return;
 
-    // Showing 1 of N frames emits 1/N of the light. CSS brightness scales
-    // gamma-encoded values, so N times the light needs a factor of N^(1/gamma).
+    // Showing V of N frames emits V/N of the light. CSS brightness scales
+    // gamma-encoded values, so the factor needed is (N/V)^(1/gamma).
     visibleBrightness = compensate
-      ? Number((next ** (1 / DISPLAY_GAMMA)).toFixed(3))
+      ? Number(((total / visible) ** (1 / DISPLAY_GAMMA)).toFixed(3))
       : 1;
 
-    divisor = next;
+    visibleFrames = visible;
+    totalFrames = total;
     framesUntilScan = 0;
     rafId = requestAnimationFrame(tick);
   }
 
   chrome.runtime.onMessage.addListener((message) => {
     if (message?.type === "SET_BFI_MODE") {
-      setMode(message.divisor, message.fullPage, message.compensate);
+      setMode(message);
     }
   });
 
@@ -191,9 +195,14 @@
   });
 
   chrome.storage.local.get(
-    { bfiDivisor: 0, bfiFullPage: false, bfiCompensate: false },
-    ({ bfiDivisor, bfiFullPage, bfiCompensate }) => {
-      setMode(bfiDivisor, bfiFullPage, bfiCompensate);
+    { bfiVisible: 1, bfiTotal: 1, bfiFullPage: false, bfiCompensate: false },
+    ({ bfiVisible, bfiTotal, bfiFullPage, bfiCompensate }) => {
+      setMode({
+        visible: bfiVisible,
+        total: bfiTotal,
+        fullPage: bfiFullPage,
+        compensate: bfiCompensate
+      });
     }
   );
 })();

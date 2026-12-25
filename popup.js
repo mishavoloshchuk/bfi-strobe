@@ -1,27 +1,43 @@
-const mode = document.getElementById("mode");
-const fullPage = document.getElementById("full-page");
-const compensate = document.getElementById("compensate");
+const form = document.getElementById("settings");
+const { visible, total, fullPage, compensate } = form.elements;
+const summary = document.getElementById("summary");
 
-chrome.storage.local.get(
-  { bfiDivisor: 0, bfiFullPage: false, bfiCompensate: false },
-  ({ bfiDivisor, bfiFullPage, bfiCompensate }) => {
-    mode.value = String(bfiDivisor);
-    fullPage.checked = bfiFullPage;
-    compensate.checked = bfiCompensate;
-  }
-);
-
-async function applySettings() {
-  const message = {
-    type: "SET_BFI_MODE",
-    divisor: Number(mode.value),
+function readSettings() {
+  return {
+    visible: Number(visible.value),
+    total: Number(total.value),
     fullPage: fullPage.checked,
     compensate: compensate.checked
   };
+}
+
+function updateSummary() {
+  const { visible, total } = readSettings();
+  summary.textContent = visible < total
+    ? `${visible}/${total}: ${visible} visible, ${total - visible} black (${100 * visible / total}% visible)`
+    : `${visible}/${total}: off (no black frames)`;
+}
+
+chrome.storage.local.get(
+  { bfiVisible: 1, bfiTotal: 1, bfiFullPage: false, bfiCompensate: false },
+  ({ bfiVisible, bfiTotal, bfiFullPage, bfiCompensate }) => {
+    visible.value = String(bfiVisible);
+    total.value = String(bfiTotal);
+    fullPage.checked = bfiFullPage;
+    compensate.checked = bfiCompensate;
+    updateSummary();
+  }
+);
+
+form.addEventListener("change", async () => {
+  updateSummary();
+
+  const settings = readSettings();
   await chrome.storage.local.set({
-    bfiDivisor: message.divisor,
-    bfiFullPage: message.fullPage,
-    bfiCompensate: message.compensate
+    bfiVisible: settings.visible,
+    bfiTotal: settings.total,
+    bfiFullPage: settings.fullPage,
+    bfiCompensate: settings.compensate
   });
 
   const tabs = await chrome.tabs.query({});
@@ -29,11 +45,7 @@ async function applySettings() {
     if (!tab.id) continue;
 
     try {
-      await chrome.tabs.sendMessage(tab.id, message);
+      await chrome.tabs.sendMessage(tab.id, { type: "SET_BFI_MODE", ...settings });
     } catch {}
   }
-}
-
-mode.addEventListener("change", applySettings);
-fullPage.addEventListener("change", applySettings);
-compensate.addEventListener("change", applySettings);
+});

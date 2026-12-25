@@ -1,4 +1,11 @@
-Browser BFI — Reverse v1.5
+Browser BFI — Reverse v1.6
+
+WARNING - PHOTOSENSITIVE EPILEPSY:
+This extension makes the screen flash rapidly, which can trigger seizures in
+people with photosensitive epilepsy, including people with no known history.
+Do not use it if you or anyone watching may be sensitive. Slower strobes (such
+as 4/8 or 1/8) and full-page mode can be riskier. Stop right away if you feel
+dizzy, unwell or notice vision changes.
 
 Video-only strobing:
 - Only <video> elements strobe, including videos in embedded frames.
@@ -26,6 +33,9 @@ Install/update:
 5. If replacing an older unpacked version, remove or disable the old extension first.
 
 Modes:
-1/2 = 1 visible + 1 black
-...
-1/8 = 1 visible + 7 black
+Pick how many frames are visible and how many frames are in each cycle.
+The remaining frames in the cycle are black.
+1/2 = 1 visible + 1 black (50%)
+2/4 = 2 visible + 2 black (50%, half the strobe rate of 1/2)
+1/8 = 1 visible + 7 black (12.5%)
+If visible is equal to or higher than the total, strobing is off.

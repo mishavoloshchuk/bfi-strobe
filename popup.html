@@ -7,28 +7,41 @@
 <style>
 body{font:13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;width:245px;margin:14px;color:CanvasText;background:Canvas}
 h1{font-size:15px;margin:0 0 12px}
-label{display:block;margin-bottom:6px;font-weight:600}
-select{width:100%;padding:7px}
-.check{display:flex;align-items:center;gap:6px;margin:10px 0 0;font-weight:400}
-.check input{margin:0}
+.columns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+fieldset{display:grid;gap:8px;border:0;margin:0;padding:0;min-width:0}
+#summary{margin-top:12px;font-weight:600;font-size:12px}
+legend{padding:0;margin-bottom:8px;font-weight:600}
+label{display:flex;align-items:center;gap:6px}
+input{margin:0}
+.check{margin-top:10px}
 .note{margin-top:10px;line-height:1.4;opacity:.72;font-size:11px}
+.warning{margin:0 0 12px;padding:8px;border:1px solid #d97706;border-radius:6px;background:#d9770622;font-size:11px;line-height:1.4}
 </style>
 </head>
 <body>
 <h1>Browser BFI — Reverse</h1>
-<label for="mode">Visible / black frames</label>
-<select id="mode">
-<option value="0">Off</option>
-<option value="2">1 visible / 1 black (50% black)</option>
-<option value="3">1 visible / 2 black (67% black)</option>
-<option value="4">1 visible / 3 black (75% black)</option>
-<option value="5">1 visible / 4 black (80% black)</option>
-<option value="6">1 visible / 5 black (83% black)</option>
-<option value="7">1 visible / 6 black (86% black)</option>
-<option value="8">1 visible / 7 black (87.5% black)</option>
-</select>
-<label class="check"><input type="checkbox" id="full-page"> Strobe full page</label>
-<label class="check"><input type="checkbox" id="compensate"> Compensate brightness</label>
+<div class="warning" role="note"><strong>⚠️ Seizure warning:</strong> flashing can trigger seizures in people with photosensitive epilepsy. Don't use this if you or anyone watching may be sensitive. Turn it off if you feel unwell.</div>
+<form id="settings">
+<div class="columns">
+<fieldset>
+<legend>Visible frames</legend>
+<label><input type="radio" name="visible" value="1" checked> 1</label>
+<label><input type="radio" name="visible" value="2"> 2</label>
+<label><input type="radio" name="visible" value="4"> 4</label>
+<label><input type="radio" name="visible" value="8"> 8</label>
+</fieldset>
+<fieldset>
+<legend>Out of total</legend>
+<label><input type="radio" name="total" value="1" checked> 1</label>
+<label><input type="radio" name="total" value="2"> 2</label>
+<label><input type="radio" name="total" value="4"> 4</label>
+<label><input type="radio" name="total" value="8"> 8</label>
+</fieldset>
+</div>
+<div id="summary"></div>
+<label class="check"><input type="checkbox" name="fullPage"> Strobe full page</label>
+<label class="check"><input type="checkbox" name="compensate"> Compensate brightness</label>
+</form>
 <div class="note">By default only videos strobe. Use full page if a video isn't picked up. Brightness compensation loses detail in bright areas.</div>
 <script src="popup.js"></script>
 </body>
