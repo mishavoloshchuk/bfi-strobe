@@ -1,0 +1,3 @@
+# Keep repository-only files out of packaged zips.
+/docs export-ignore
+/.gitattributes export-ignore
