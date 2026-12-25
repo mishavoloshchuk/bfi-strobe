@@ -17,7 +17,7 @@ A browser extension that makes motion look sharper by showing dark frames betwee
 - **Sync to video frames:** flashes in time with the video, which avoids doubled motion.
 - **Pattern preview:** shows which screen refreshes are lit and which are dark. The preview itself never flashes.
 - **Adjustable:** choose how long each flash lasts, how dark the frames in between are, and whether to make up for the lost brightness.
-- **Private:** makes no network requests and collects no data. Your settings stay in the browser.
+- **Private:** makes no network requests and collects no data. Your settings stay in the browser. See the [privacy policy](PRIVACY.md).
 
 ## Install
 

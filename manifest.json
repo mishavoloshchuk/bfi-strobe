@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "BFI Strobe: Black Frame Insertion",
   "short_name": "BFI Strobe",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "description": "Reduces motion blur by strobing videos, or the whole page, with dark frames in between.",
   "minimum_chrome_version": "114",
   "icons": {
