@@ -1,103 +1,185 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Browser BFI — Reverse</title>
 <style>
-body{font:13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;width:245px;margin:14px;color:CanvasText;background:Canvas}
-h1{font-size:15px;margin:0 0 12px}
-.columns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-fieldset{display:grid;gap:8px;border:0;margin:0;padding:0;min-width:0}
-#summary{margin-top:12px;font-weight:600;font-size:12px}
-legend{padding:0;margin-bottom:8px;font-weight:600}
-label{display:flex;align-items:center;gap:6px}
-input{margin:0}
-.slider{display:block;margin-top:14px;font-weight:600}
-.slider input{display:block;width:100%;margin-top:6px}
-#dark-value,#speed-value{font-weight:400}
+:root{
+  color-scheme:light dark;
+  --ground:#e8ecf2;
+  --ink:#182132;
+  --quiet:#4b586e;
+  --line:#bcc6d5;
+  --shutter:#1c2536;
+  --shut-ink:#c3cde0;
+  --lamp:#ffe7a0;
+  --focus:#2f55d4;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#263044;
+    --ink:#eef2fa;
+    --quiet:#b3bfd3;
+    --line:#46536c;
+    --shutter:#121927;
+    --focus:#a9bdff;
+  }
+}
+*{box-sizing:border-box}
 [hidden]{display:none!important}
-.tabs{display:grid;grid-template-columns:1fr 1fr;margin-bottom:12px;border-bottom:1px solid #8886}
-.tabs label{display:block;text-align:center;cursor:pointer}
-.tabs input{position:absolute;opacity:0;pointer-events:none}
-.tabs span{display:block;padding:8px 4px;margin-bottom:-1px;border-bottom:2px solid transparent;opacity:.7}
-.tabs input:checked+span{border-color:#2563eb;font-weight:600;opacity:1}
-.tabs input:focus-visible+span{outline:2px solid #2563eb;outline-offset:-2px}
-.shared{margin-top:16px;padding-top:10px;border-top:1px solid #8886}
-.shared .slider{margin-top:8px}
-.switch{margin-bottom:12px;font-weight:600}
-.check{margin-top:10px}
-.hint{margin:4px 0 0;line-height:1.4;opacity:.72;font-size:11px}
-details{margin-top:14px}
-details summary{cursor:pointer;font-weight:600}
-.note{margin-bottom:12px;line-height:1.4;opacity:.72;font-size:11px}
-.warning{margin:0 0 12px;padding:8px;border:1px solid #d97706;border-radius:6px;background:#d9770622;font-size:11px;line-height:1.4}
-label:has(input:disabled){opacity:.45}
+/* The browser draws the popup window, so the rounding is on a panel inside it. */
+html{padding:6px;background:var(--shutter)}
+body{width:300px;margin:0;padding:16px;border-radius:14px;background:var(--ground);color:var(--ink);font:14px/1.4 "Avenir Next","Segoe UI Variable Text","Segoe UI",Roboto,system-ui,sans-serif}
+fieldset{margin:0;padding:0;border:0;min-width:0}
+legend{padding:0;margin-bottom:6px;font-weight:600}
+p{margin:0}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+
+header{display:flex;align-items:center;justify-content:space-between}
+h1{margin:0;font-size:19px;font-weight:700;letter-spacing:-.01em}
+.warning{margin-top:10px;font-size:12px;line-height:1.45}
+.hint{color:var(--quiet);font-size:12px;line-height:1.45}
+
+/* Choices: the selected cell is lit, the others are shut. */
+.cells{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;padding:3px;border-radius:7px;background:var(--shutter)}
+.cells label{position:relative;cursor:pointer}
+.cells input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
+.cells span{display:grid;place-items:center;min-height:32px;border-radius:4px;color:var(--shut-ink);font-weight:600}
+.cells input:checked+span{background:var(--lamp);color:#182132}
+.cells input:focus-visible+span{outline:2px solid var(--focus);outline-offset:3px}
+
+/* One cell per screen refresh. It shows the pattern but never flashes. */
+#strip{display:flex;height:46px;padding:5px;border-radius:7px;background:var(--shutter)}
+#strip i{flex:1;margin-right:1px;background:var(--lamp);transition:opacity .15s}
+#strip i.new-frame:not(:first-child){margin-left:5px}
+#strip.off{opacity:.45}
+#summary{margin-top:6px;font-size:12px;line-height:1.45}
+
+.tabs{margin-top:14px}
+.panel{display:grid;gap:12px;margin-top:12px}
+.panel .panel{margin-top:0}
+.group{display:grid;gap:4px}
+
+.toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;font-weight:600;cursor:pointer}
+.toggle:has(:disabled),.slider:has(:disabled){opacity:.45;cursor:default}
+.toggle input{appearance:none;flex:none;position:relative;width:40px;height:24px;margin:0;border-radius:12px;background:var(--shutter);cursor:inherit}
+.toggle input::before{content:"";position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:50%;background:#66748d;transition:transform .15s,background-color .15s}
+.toggle input:checked::before{background:var(--lamp);transform:translateX(16px)}
+
+.slider{display:grid;gap:4px;font-weight:600}
+.slider>span{display:flex;justify-content:space-between}
+.slider output{font-weight:400}
+.slider input{appearance:none;width:100%;height:28px;margin:0;background:none;cursor:inherit}
+.slider input::-webkit-slider-runnable-track{height:12px;border-radius:6px;background:var(--shutter)}
+.slider input[name=darkLevel]::-webkit-slider-runnable-track{background:linear-gradient(90deg,#000,var(--lamp));box-shadow:0 0 0 1px var(--shutter)}
+.slider input::-webkit-slider-thumb{appearance:none;width:22px;height:22px;margin-top:-5px;border:3px solid var(--shutter);border-radius:50%;background:var(--lamp)}
+
+details summary{padding:4px 0;font-weight:600;cursor:pointer}
+.advanced{display:grid;gap:14px;padding-top:8px}
+.shared{display:grid;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+
+/* On phones the popup opens as a page, and fingers need more room. */
+@media (pointer:coarse){
+  body{width:auto;max-width:440px;min-height:calc(100vh - 12px);margin:0 auto;font-size:16px}
+  .hint,.warning,#summary{font-size:14px}
+  .cells span{min-height:44px}
+  .toggle{min-height:40px}
+  .slider input{height:40px}
+}
+@media (prefers-reduced-motion:reduce){*,*::before{transition:none!important}}
 </style>
 </head>
 <body>
-<h1>Browser BFI — Reverse</h1>
-<div class="warning" role="note"><strong>⚠️ Seizure warning:</strong> flashing can trigger seizures in people with photosensitive epilepsy. Don't use this if you or anyone watching may be sensitive. Turn it off if you feel unwell.</div>
 <form id="settings">
-<label class="switch"><input type="checkbox" name="enabled"> Strobe on</label>
-<div class="tabs" role="radiogroup" aria-label="What to strobe">
+<header>
+<h1>Browser BFI</h1>
+<label class="toggle"><span>Strobe</span><input type="checkbox" role="switch" name="enabled"></label>
+</header>
+<p class="warning" role="note"><strong>⚠️ Seizure warning:</strong> flashing can trigger seizures in people with photosensitive epilepsy. Don't use this if you or anyone watching may be sensitive. Turn it off if you feel unwell.</p>
+
+<div class="tabs cells" role="radiogroup" aria-label="What to strobe">
 <label><input type="radio" name="target" value="video" checked><span>Videos only</span></label>
 <label><input type="radio" name="target" value="page"><span>Full page</span></label>
 </div>
-<div class="note" id="note"></div>
-<div class="columns">
+
+<div class="panel">
+<p class="hint" id="page-note">Strobes everything on the page. Use this if a video isn't picked up.</p>
+<div>
+<div id="strip" aria-hidden="true"></div>
+<p id="summary" role="status"></p>
+</div>
 <fieldset>
 <legend>Visible frames</legend>
-<label><input type="radio" name="visible" value="1" checked> 1</label>
-<label><input type="radio" name="visible" value="2"> 2</label>
-<label><input type="radio" name="visible" value="4"> 4</label>
-<label><input type="radio" name="visible" value="8"> 8</label>
+<div class="cells">
+<label><input type="radio" name="visible" value="1" checked><span>1</span></label>
+<label><input type="radio" name="visible" value="2"><span>2</span></label>
+<label><input type="radio" name="visible" value="4"><span>4</span></label>
+<label><input type="radio" name="visible" value="8"><span>8</span></label>
+</div>
 </fieldset>
 <fieldset id="total-fields">
 <legend>Out of total</legend>
-<label><input type="radio" name="total" value="1"> 1</label>
-<label><input type="radio" name="total" value="2" checked> 2</label>
-<label><input type="radio" name="total" value="4"> 4</label>
-<label><input type="radio" name="total" value="8"> 8</label>
-</fieldset>
-<fieldset id="flash-fields">
-<legend>Flashes per frame</legend>
-<label><input type="radio" name="flashes" value="1" checked> 1</label>
-<label><input type="radio" name="flashes" value="2"> 2</label>
-<label><input type="radio" name="flashes" value="3"> 3</label>
-<label><input type="radio" name="flashes" value="4"> 4</label>
-</fieldset>
+<div class="cells">
+<label><input type="radio" name="total" value="1"><span>1</span></label>
+<label><input type="radio" name="total" value="2" checked><span>2</span></label>
+<label><input type="radio" name="total" value="4"><span>4</span></label>
+<label><input type="radio" name="total" value="8"><span>8</span></label>
 </div>
-<div class="hint" id="flash-hint"></div>
-<div id="summary"></div>
-<div id="video-settings">
-<label class="check"><input type="checkbox" name="sync" checked> Sync to video frames</label>
-<div class="hint">Flashes in time with the video's frames. Needs a screen refresh rate above the video's frame rate.</div>
+</fieldset>
+<div class="group" id="flash-fields">
+<fieldset>
+<legend>Flashes per video frame</legend>
+<div class="cells">
+<label><input type="radio" name="flashes" value="1" checked><span>1</span></label>
+<label><input type="radio" name="flashes" value="2"><span>2</span></label>
+<label><input type="radio" name="flashes" value="3"><span>3</span></label>
+<label><input type="radio" name="flashes" value="4"><span>4</span></label>
+</div>
+</fieldset>
+<p class="hint" id="flash-note">More flashes flicker less but can double moving edges.</p>
+</div>
+<div class="panel" id="video-settings">
+<div class="group">
+<label class="toggle"><span>Sync to video frames</span><input type="checkbox" role="switch" name="sync" checked></label>
+<p class="hint">Flashes in time with the video's frames. Needs a screen refresh rate above the video's frame rate.</p>
+</div>
 <details>
 <summary>Advanced settings</summary>
-<label class="check"><input type="checkbox" name="steady"> Steady rhythm</label>
-<div class="hint">Flash on an even beat that follows the video, so late frames don't cause blips.</div>
-<label class="check"><input type="checkbox" name="animate" checked> Run as browser animation</label>
-<div class="hint">Keeps flashing evenly while the page is busy.</div>
+<div class="advanced">
+<div class="group">
+<label class="toggle"><span>Steady rhythm</span><input type="checkbox" role="switch" name="steady"></label>
+<p class="hint">Flashes on an even beat that follows the video, so late frames don't cause blips.</p>
+</div>
+<div class="group">
+<label class="toggle"><span>Run as browser animation</span><input type="checkbox" role="switch" name="animate" checked></label>
+<p class="hint">Keeps flashing evenly while the page is busy.</p>
+</div>
+<div class="group">
 <label class="slider">
-<span>Speed adjustment <span id="speed-value"></span></span>
+<span>Speed adjustment <output id="speed-value"></output></span>
 <input type="range" name="maxSpeed" min="0" max="25" step="0.5" value="0.5">
 </label>
-<div class="hint">Changes video speed, within this limit, so its frames fit the screen's refresh rate. 0.5% covers small mismatches like 23.976 or 29.97 fps; 24 fps on a 60 Hz screen needs 17%.</div>
-<label class="check"><input type="checkbox" name="pitch" checked> Keep original pitch</label>
+<p class="hint">Changes video speed, within this limit, so its frames fit the screen's refresh rate. 0.5% covers small mismatches like 23.976 or 29.97 fps; 24 fps on a 60 Hz screen needs 17%.</p>
+</div>
+<label class="toggle"><span>Keep original pitch</span><input type="checkbox" role="switch" name="pitch" checked></label>
+</div>
 </details>
 </div>
+</div>
+
 <div class="shared">
-<div class="hint">Used in both tabs</div>
+<p class="hint">Used in both tabs</p>
 <label class="slider">
-<span>Brightness between frames <span id="dark-value"></span></span>
+<span>Brightness between frames <output id="dark-value"></output></span>
 <input type="range" name="darkLevel" min="0" max="100" step="5" value="25">
 </label>
-<label class="check"><input type="checkbox" name="compensate"> Compensate brightness</label>
-<div class="hint">Brightens the visible frames. Loses detail in bright areas.</div>
+<div class="group">
+<label class="toggle"><span>Compensate brightness</span><input type="checkbox" role="switch" name="compensate"></label>
+<p class="hint">Brightens the visible frames. Loses detail in bright areas.</p>
+</div>
 </div>
 </form>
-
 <script src="popup.js"></script>
 </body>
 </html>

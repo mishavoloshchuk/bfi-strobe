@@ -2,13 +2,21 @@ const form = document.getElementById("settings");
 const { target, enabled, visible, total, compensate, sync, darkLevel } = form.elements;
 const { flashes, steady, animate, maxSpeed, pitch } = form.elements;
 const videoSettings = document.getElementById("video-settings");
-const note = document.getElementById("note");
+const pageNote = document.getElementById("page-note");
+const flashNote = document.getElementById("flash-note");
 const flashFields = document.getElementById("flash-fields");
-const flashHint = document.getElementById("flash-hint");
 const totalFields = document.getElementById("total-fields");
 const darkValue = document.getElementById("dark-value");
 const speedValue = document.getElementById("speed-value");
 const summary = document.getElementById("summary");
+const strip = document.getElementById("strip");
+
+const STRIP_CELLS = 16;
+const PREVIEW_FPS = 30;
+const COMMON_RATES = [60, 72, 75, 90, 100, 120, 144, 165, 240];
+let screenRate = 60;
+
+strip.append(...Array.from({ length: STRIP_CELLS }, () => document.createElement("i")));
 
 function readSettings() {
   return {
@@ -27,33 +35,55 @@ function readSettings() {
   };
 }
 
+// Which of the strip's refreshes are lit, and which ones start a video frame.
+function previewPattern({ visible, total, flashes }, synced) {
+  // Same rule as flashOffsets() in content.js.
+  const cycle = synced ? screenRate / PREVIEW_FPS : total;
+  const room = Math.floor(cycle / (visible + 1) + 0.1);
+  const count = synced ? Math.max(1, Math.min(flashes, room)) : 1;
+
+  const cells = Array.from({ length: STRIP_CELLS }, (_, i) => {
+    const frame = Math.floor(i / cycle + 0.001);
+    const age = i - Math.ceil(frame * cycle - 0.001);
+    const lit = Array.from({ length: count }, (_, n) => Math.round(n * cycle / count))
+      .some((start) => age >= start && age < start + visible);
+    return { lit, startsFrame: synced && age === 0 };
+  });
+  return { cells, count };
+}
+
+function describe({ enabled, visible, total, flashes, darkLevel }, synced, count) {
+  if (!enabled) return "Strobe is off. This is how it would flash.";
+  if (darkLevel >= 100) return "Nothing strobes: the frames in between are at full brightness.";
+  if (!synced) {
+    return visible < total
+      ? `${visible} visible, ${total - visible} ${darkLevel === 0 ? "black" : "dimmed"} (${100 * visible / total}% visible)`
+      : "Nothing strobes: there are no frames in between.";
+  }
+
+  const example = `${PREVIEW_FPS} fps video on your ${screenRate} Hz screen`;
+  if (screenRate / PREVIEW_FPS <= visible) {
+    return `${example}: no room for dark frames. Pick fewer visible frames.`;
+  }
+  if (count < flashes) {
+    const rate = flashes * (visible + 1) * PREVIEW_FPS;
+    return `${example}: only ${count} of ${flashes} flashes ${count === 1 ? "fits" : "fit"}. ${flashes} flashes need ${rate} Hz.`;
+  }
+  return `${example}: ${count} ${count === 1 ? "flash" : "flashes"} per video frame`;
+}
+
 function updateForm() {
-  const {
-    enabled,
-    visible,
-    total,
-    fullPage,
-    sync: wantsSync,
-    flashes,
-    darkLevel
-  } = readSettings();
-  const synced = wantsSync && !fullPage;
+  const settings = readSettings();
+  const { enabled, fullPage, darkLevel } = settings;
+  const synced = settings.sync && !fullPage;
 
   videoSettings.hidden = fullPage;
-  note.textContent = fullPage
-    ? "Strobes everything on the page. Use this if a video isn't picked up."
-    : "Strobes videos and leaves the rest of the page alone.";
+  pageNote.hidden = !fullPage;
 
   // A synced video sets its own cycle length, so there is no total to pick.
   totalFields.hidden = synced;
   flashFields.hidden = !synced;
-
-  const refreshesNeeded = flashes * (visible + 1);
-  flashHint.hidden = !synced || flashes === 1;
-  flashHint.textContent =
-    `More flashes flicker less but can double moving edges. Needs ${refreshesNeeded} ` +
-    `screen refreshes per video frame (${refreshesNeeded * 30} Hz for 30 fps); ` +
-    "otherwise fewer flashes are used.";
+  flashNote.hidden = settings.flashes === 1;
 
   // The rest of the timing settings build on the steady rhythm when synced.
   steady.disabled = !synced;
@@ -66,26 +96,28 @@ function updateForm() {
 
   darkValue.textContent = darkLevel === 0 ? "0% (black)" : `${darkLevel}%`;
 
-  if (!enabled) {
-    summary.textContent = "Off";
-    return;
-  }
-  if (darkLevel >= 100) {
-    summary.textContent = "Off (in-between frames at full brightness)";
-    return;
-  }
-  const dark = darkLevel === 0 ? "black" : "dimmed";
+  const { cells, count } = previewPattern(settings, synced);
+  strip.classList.toggle("off", !enabled);
+  cells.forEach(({ lit, startsFrame }, i) => {
+    strip.children[i].style.opacity = lit ? 1 : darkLevel / 100;
+    strip.children[i].classList.toggle("new-frame", startsFrame);
+  });
+  summary.textContent = describe(settings, synced, count);
+}
 
-  if (synced) {
-    summary.textContent =
-      `Synced: ${flashes} ${flashes === 1 ? "flash" : "flashes"} per video frame, ` +
-      `${visible} visible each, ${dark} in between`;
-    return;
-  }
+// Measures the screen's refresh rate for the strip.
+function measureScreen() {
+  const times = [];
+  requestAnimationFrame(function sample(now) {
+    times.push(now);
+    if (times.length < 25) return requestAnimationFrame(sample);
 
-  summary.textContent = visible < total
-    ? `${visible}/${total}: ${visible} visible, ${total - visible} ${dark} (${100 * visible / total}% visible)`
-    : `${visible}/${total}: off (no frames in between)`;
+    const gaps = times.slice(1).map((time, i) => time - times[i]).sort((a, b) => a - b);
+    const rate = 1000 / gaps[gaps.length >> 1];
+    screenRate = COMMON_RATES.reduce((best, known) =>
+      Math.abs(known - rate) < Math.abs(best - rate) ? known : best);
+    updateForm();
+  });
 }
 
 chrome.storage.local.get(
@@ -152,3 +184,5 @@ form.addEventListener("change", async () => {
     } catch {}
   }
 });
+
+measureScreen();

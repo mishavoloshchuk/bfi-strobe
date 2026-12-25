@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Browser BFI \u2014 Reverse",
-  "version": "1.12.1",
+  "version": "1.13.1",
   "description": "Software black-frame insertion for video elements or the full page, with mostly-black modes.",
   "permissions": [
     "storage",

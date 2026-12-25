@@ -1,4 +1,4 @@
-Browser BFI — Reverse v1.12.1
+Browser BFI — Reverse v1.13.1
 
 WARNING - PHOTOSENSITIVE EPILEPSY:
 This extension makes the screen flash rapidly, which can trigger seizures in
@@ -8,7 +8,9 @@ as 4/8 or 1/8) and full-page mode can be riskier. Stop right away if you feel
 dizzy, unwell or notice vision changes.
 
 Turning it on:
-- Strobing is off until you tick "Strobe on" in the popup. Untick it to stop.
+- Strobing is off until you turn on "Strobe" in the popup. Turn it off to stop.
+- The strip in the popup shows the pattern your settings produce. Each cell is
+  one screen refresh. The strip itself never flashes.
 
 Video-only strobing:
 - Only <video> elements strobe, including videos in embedded frames.
@@ -39,7 +41,7 @@ Sync to video frames:
 - On by default. Flashes in time with the video's frames instead of using a
   fixed pattern. Untick it to use the fixed pattern.
 - "Visible frames" sets how many screen refreshes each flash stays lit; "Flashes
-  per frame" replaces "Out of total".
+  per video frame" replaces "Out of total".
 - 2 or more flashes per frame flicker less, like a film projector, but can
   double moving edges. Each flash needs a dark refresh after it, so fewer are
   used if the screen is too slow: 2 flashes of 1 visible frame need 4 refreshes
