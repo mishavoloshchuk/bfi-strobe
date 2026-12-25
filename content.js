@@ -1,11 +1,15 @@
 (() => {
   const OVERLAY_ID = "__browser_bfi_overlay__";
 
+  // Approximate display gamma, used to convert light output to CSS brightness.
+  const DISPLAY_GAMMA = 2.2;
+
   // How often (in frames) to look for videos added to or removed from the page.
   const SCAN_INTERVAL = 60;
 
   let divisor = 0;
   let fullPage = false;
+  let visibleBrightness = 1;
   let overlay = null;
   let frameIndex = 0;
   let framesUntilScan = 0;
@@ -91,6 +95,9 @@
       });
     }
 
+    overlay.style.backdropFilter =
+      visibleBrightness === 1 ? "none" : `brightness(${visibleBrightness})`;
+
     if (!overlay.isConnected) document.documentElement.appendChild(overlay);
     if (!overlay.matches(":popover-open")) overlay.showPopover();
   }
@@ -98,14 +105,18 @@
   function setBlackState(isBlack) {
     if (fullPage) {
       showOverlay();
-      overlay.style.opacity = isBlack ? "1" : "0";
+      // When compensating, visible frames keep the overlay opaque but give it a
+      // transparent background, so its backdrop filter can brighten the page.
+      const brighten = !isBlack && visibleBrightness !== 1;
+      overlay.style.opacity = isBlack || brighten ? "1" : "0";
+      overlay.style.background = brighten ? "transparent" : "#000";
       return;
     }
 
     // brightness(0) paints the video itself black, so whatever is behind it
-    // never shows through. brightness(1) keeps it on the same rendering path
-    // during visible frames.
-    const strobe = isBlack ? "brightness(0)" : "brightness(1)";
+    // never shows through. Visible frames keep a brightness filter too, so the
+    // video stays on the same rendering path.
+    const strobe = `brightness(${isBlack ? 0 : visibleBrightness})`;
 
     for (const [video, { baseFilter }] of videos) {
       // A page-defined transition would smear the on/off steps.
@@ -144,7 +155,7 @@
     rafId = requestAnimationFrame(tick);
   }
 
-  function setMode(value, useFullPage) {
+  function setMode(value, useFullPage, compensate) {
     stop();
 
     const next = Number(value);
@@ -154,6 +165,12 @@
     // The top frame's overlay already covers embedded frames.
     if (fullPage && window !== window.top) return;
 
+    // Showing 1 of N frames emits 1/N of the light. CSS brightness scales
+    // gamma-encoded values, so N times the light needs a factor of N^(1/gamma).
+    visibleBrightness = compensate
+      ? Number((next ** (1 / DISPLAY_GAMMA)).toFixed(3))
+      : 1;
+
     divisor = next;
     framesUntilScan = 0;
     rafId = requestAnimationFrame(tick);
@@ -161,7 +178,7 @@
 
   chrome.runtime.onMessage.addListener((message) => {
     if (message?.type === "SET_BFI_MODE") {
-      setMode(message.divisor, message.fullPage);
+      setMode(message.divisor, message.fullPage, message.compensate);
     }
   });
 
@@ -173,7 +190,10 @@
     if (overlay?.matches(":popover-open")) overlay.hidePopover();
   });
 
-  chrome.storage.local.get({ bfiDivisor: 0, bfiFullPage: false }, ({ bfiDivisor, bfiFullPage }) => {
-    setMode(bfiDivisor, bfiFullPage);
-  });
+  chrome.storage.local.get(
+    { bfiDivisor: 0, bfiFullPage: false, bfiCompensate: false },
+    ({ bfiDivisor, bfiFullPage, bfiCompensate }) => {
+      setMode(bfiDivisor, bfiFullPage, bfiCompensate);
+    }
+  );
 })();

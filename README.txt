@@ -1,4 +1,4 @@
-Browser BFI — Reverse v1.4
+Browser BFI — Reverse v1.5
 
 Video-only strobing:
 - Only <video> elements strobe, including videos in embedded frames.
@@ -10,6 +10,13 @@ Video-only strobing:
 Full-page strobing:
 - Tick "Strobe full page" in the popup if a video isn't picked up. A black
   overlay then strobes over the whole page, including in fullscreen.
+
+Brightness compensation:
+- Tick "Compensate brightness" to brighten the visible frames to make up for the
+  black ones. The amount follows the selected mode automatically.
+- Dark and mid tones keep their apparent brightness. Bright areas clip and still
+  look dimmer, because the display can't go above its own white. Raising the
+  display's brightness helps with those.
 
 Install/update:
 1. Unzip.
