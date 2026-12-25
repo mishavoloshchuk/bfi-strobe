@@ -1,4 +1,4 @@
-Browser BFI — Reverse v1.13.1
+BFI Strobe: Black Frame Insertion v1.13.5
 
 WARNING - PHOTOSENSITIVE EPILEPSY:
 This extension makes the screen flash rapidly, which can trigger seizures in
@@ -11,6 +11,13 @@ Turning it on:
 - Strobing is off until you turn on "Strobe" in the popup. Turn it off to stop.
 - The strip in the popup shows the pattern your settings produce. Each cell is
   one screen refresh. The strip itself never flashes.
+
+Screens:
+- Results depend on your screen, not only on its refresh rate. Fast-responding
+  screens, such as OLED, usually look best.
+- Screens with slow pixels or a variable refresh rate can show ghosting, uneven
+  flicker or other artifacts. If so, try raising "Brightness between frames",
+  or setting the screen to a fixed refresh rate.
 
 Video-only strobing:
 - Only <video> elements strobe, including videos in embedded frames.

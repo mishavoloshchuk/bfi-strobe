@@ -566,8 +566,7 @@
     }
     framesUntilScan--;
 
-    // Reverse BFI:
-    // the first visibleFrames of each cycle are shown;
+    // The first visibleFrames of each cycle are shown;
     // all remaining frames are black, or dimmed to darkBrightness.
     const isVisibleFrame = (frameIndex % totalFrames) < visibleFrames;
     setDarkState(!isVisibleFrame, now);

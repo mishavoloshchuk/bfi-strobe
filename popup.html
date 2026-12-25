@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Browser BFI — Reverse</title>
+<title>BFI Strobe: Black Frame Insertion</title>
 <style>
 :root{
   color-scheme:light dark;
@@ -36,8 +36,8 @@ legend{padding:0;margin-bottom:6px;font-weight:600}
 p{margin:0}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 
-header{display:flex;align-items:center;justify-content:space-between}
-h1{margin:0;font-size:19px;font-weight:700;letter-spacing:-.01em}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px}
+h1{margin:0;font-size:19px;line-height:1.15;font-weight:700;letter-spacing:-.01em}
 .warning{margin-top:10px;font-size:12px;line-height:1.45}
 .hint{color:var(--quiet);font-size:12px;line-height:1.45}
 
@@ -67,6 +67,9 @@ h1{margin:0;font-size:19px;font-weight:700;letter-spacing:-.01em}
 .toggle input::before{content:"";position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:50%;background:#66748d;transition:transform .15s,background-color .15s}
 .toggle input:checked::before{background:var(--lamp);transform:translateX(16px)}
 
+/* The main switch has its label underneath, leaving the title a full line. */
+header .toggle{flex-direction:column-reverse;gap:3px;font-size:12px;line-height:1}
+
 .slider{display:grid;gap:4px;font-weight:600}
 .slider>span{display:flex;justify-content:space-between}
 .slider output{font-weight:400}
@@ -78,6 +81,8 @@ h1{margin:0;font-size:19px;font-weight:700;letter-spacing:-.01em}
 details summary{padding:4px 0;font-weight:600;cursor:pointer}
 .advanced{display:grid;gap:14px;padding-top:8px}
 .shared{display:grid;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+
+.screen-note{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 
 /* On phones the popup opens as a page, and fingers need more room. */
 @media (pointer:coarse){
@@ -93,7 +98,7 @@ details summary{padding:4px 0;font-weight:600;cursor:pointer}
 <body>
 <form id="settings">
 <header>
-<h1>Browser BFI</h1>
+<h1>Black frame insertion</h1>
 <label class="toggle"><span>Strobe</span><input type="checkbox" role="switch" name="enabled"></label>
 </header>
 <p class="warning" role="note"><strong>⚠️ Seizure warning:</strong> flashing can trigger seizures in people with photosensitive epilepsy. Don't use this if you or anyone watching may be sensitive. Turn it off if you feel unwell.</p>
@@ -179,6 +184,7 @@ details summary{padding:4px 0;font-weight:600;cursor:pointer}
 <p class="hint">Brightens the visible frames. Loses detail in bright areas.</p>
 </div>
 </div>
+<p class="hint screen-note">Results depend on your screen. Fast-responding screens, such as OLED, usually look best. Slower ones can show ghosting or other artifacts.</p>
 </form>
 <script src="popup.js"></script>
 </body>
