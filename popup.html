@@ -9,6 +9,8 @@ body{font:13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;width:245p
 h1{font-size:15px;margin:0 0 12px}
 label{display:block;margin-bottom:6px;font-weight:600}
 select{width:100%;padding:7px}
+.check{display:flex;align-items:center;gap:6px;margin:10px 0 0;font-weight:400}
+.check input{margin:0}
 .note{margin-top:10px;line-height:1.4;opacity:.72;font-size:11px}
 </style>
 </head>
@@ -25,7 +27,8 @@ select{width:100%;padding:7px}
 <option value="7">1 visible / 6 black (86% black)</option>
 <option value="8">1 visible / 7 black (87.5% black)</option>
 </select>
-<div class="note">v1.2 adds native fullscreen VIDEO support by strobing the video surface itself.</div>
+<label class="check"><input type="checkbox" id="full-page"> Strobe full page</label>
+<div class="note">By default only videos strobe. Use full page if a video isn't picked up.</div>
 <script src="popup.js"></script>
 </body>
 </html>

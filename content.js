@@ -1,109 +1,117 @@
 (() => {
   const OVERLAY_ID = "__browser_bfi_overlay__";
 
+  // How often (in frames) to look for videos added to or removed from the page.
+  const SCAN_INTERVAL = 60;
+
   let divisor = 0;
-  let frameIndex = 0;
-  let rafId = 0;
+  let fullPage = false;
   let overlay = null;
+  let frameIndex = 0;
+  let framesUntilScan = 0;
+  let rafId = 0;
 
-  let fullscreenVideo = null;
-  let originalVideoOpacity = "";
-  let originalVideoVisibility = "";
+  // video element -> { baseFilter, saved inline styles }
+  const videos = new Map();
 
-  function isFullscreenVideo() {
-    const el = document.fullscreenElement;
-    return el && el.tagName === "VIDEO";
+  function shadowRootOf(el) {
+    if (el.shadowRoot) return el.shadowRoot;
+    // Closed roots are only practical to look for on custom elements.
+    if (el instanceof HTMLElement && el.localName.includes("-")) {
+      return chrome.dom?.openOrClosedShadowRoot(el) ?? null;
+    }
+    return null;
   }
 
-  function ensureOverlay() {
-    if (overlay && overlay.isConnected) return overlay;
+  function findVideos(root, found = []) {
+    for (const el of root.querySelectorAll("*")) {
+      if (el.localName === "video") found.push(el);
+      const shadow = shadowRootOf(el);
+      if (shadow) findVideos(shadow, found);
+    }
+    return found;
+  }
 
-    overlay = document.getElementById(OVERLAY_ID) || document.createElement("div");
-    overlay.id = OVERLAY_ID;
+  function captureVideo(video) {
+    const { style } = video;
+    const computedFilter = getComputedStyle(video).filter;
 
-    Object.assign(overlay.style, {
-      position: "fixed",
-      inset: "0",
-      width: "100%",
-      height: "100%",
-      margin: "0",
-      padding: "0",
-      background: "#000",
-      opacity: "0",
-      pointerEvents: "none",
-      zIndex: "2147483647",
-      transform: "translateZ(0)",
-      willChange: "opacity",
-      contain: "strict"
+    videos.set(video, {
+      baseFilter: computedFilter === "none" ? "" : computedFilter,
+      saved: ["filter", "transition"].map((name) => [
+        name,
+        style.getPropertyValue(name),
+        style.getPropertyPriority(name)
+      ])
     });
-
-    attachOverlay();
-    return overlay;
   }
 
-  function restoreFullscreenVideo() {
-    if (!fullscreenVideo) return;
-
-    fullscreenVideo.style.opacity = originalVideoOpacity;
-    fullscreenVideo.style.visibility = originalVideoVisibility;
-
-    fullscreenVideo = null;
-    originalVideoOpacity = "";
-    originalVideoVisibility = "";
+  function restoreVideo(video) {
+    for (const [name, value, priority] of videos.get(video).saved) {
+      // An empty value removes the property.
+      video.style.setProperty(name, value, priority);
+    }
+    videos.delete(video);
   }
 
-  function captureFullscreenVideo() {
-    const el = document.fullscreenElement;
-
-    if (el && el.tagName === "VIDEO") {
-      if (fullscreenVideo !== el) {
-        restoreFullscreenVideo();
-
-        fullscreenVideo = el;
-        originalVideoOpacity = el.style.opacity;
-        originalVideoVisibility = el.style.visibility;
-
-        // Keep the fullscreen video's backing surface active.
-        el.style.visibility = "visible";
-      }
-
-      return true;
+  function scanVideos() {
+    for (const video of [...videos.keys()]) {
+      if (!video.isConnected) restoreVideo(video);
     }
-
-    restoreFullscreenVideo();
-    return false;
+    for (const video of findVideos(document)) {
+      if (!videos.has(video)) captureVideo(video);
+    }
   }
 
-  function attachOverlay() {
-    if (!overlay) return;
+  function showOverlay() {
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.id = OVERLAY_ID;
+      // A popover sits in the browser's top layer, so it can also cover
+      // fullscreen videos, players and embedded frames.
+      overlay.popover = "manual";
 
-    // If the fullscreen element is a VIDEO, do not try to append a div to it.
-    // Browsers often composite fullscreen video separately.
-    if (isFullscreenVideo()) {
-      if (overlay.isConnected) overlay.remove();
-      return;
+      Object.assign(overlay.style, {
+        position: "fixed",
+        inset: "0",
+        width: "100%",
+        height: "100%",
+        maxWidth: "none",
+        maxHeight: "none",
+        margin: "0",
+        padding: "0",
+        border: "0",
+        background: "#000",
+        opacity: "0",
+        transition: "none",
+        pointerEvents: "none",
+        zIndex: "2147483647",
+        willChange: "opacity",
+        contain: "strict"
+      });
     }
 
-    const parent = document.fullscreenElement || document.documentElement;
-    if (parent && overlay.parentNode !== parent) {
-      parent.appendChild(overlay);
-    }
+    if (!overlay.isConnected) document.documentElement.appendChild(overlay);
+    if (!overlay.matches(":popover-open")) overlay.showPopover();
   }
 
   function setBlackState(isBlack) {
-    if (captureFullscreenVideo()) {
-      // Fullscreen native video path:
-      // hide/show the actual video. Fullscreen backing area is black.
-      fullscreenVideo.style.opacity = isBlack ? "0" : "1";
-
-      // Make sure stale normal-page overlay is not visible.
-      if (overlay) overlay.style.opacity = "0";
+    if (fullPage) {
+      showOverlay();
+      overlay.style.opacity = isBlack ? "1" : "0";
       return;
     }
 
-    // Normal page / fullscreen container path.
-    const el = ensureOverlay();
-    el.style.opacity = isBlack ? "1" : "0";
+    // brightness(0) paints the video itself black, so whatever is behind it
+    // never shows through. brightness(1) keeps it on the same rendering path
+    // during visible frames.
+    const strobe = isBlack ? "brightness(0)" : "brightness(1)";
+
+    for (const [video, { baseFilter }] of videos) {
+      // A page-defined transition would smear the on/off steps.
+      video.style.setProperty("transition", "none", "important");
+      video.style.setProperty("filter", `${baseFilter} ${strobe}`.trim(), "important");
+    }
   }
 
   function stop() {
@@ -113,12 +121,18 @@
     if (rafId) cancelAnimationFrame(rafId);
     rafId = 0;
 
-    if (overlay) overlay.style.opacity = "0";
-    restoreFullscreenVideo();
+    overlay?.remove();
+    for (const video of [...videos.keys()]) restoreVideo(video);
   }
 
   function tick() {
     if (!divisor) return;
+
+    if (!fullPage && framesUntilScan <= 0) {
+      scanVideos();
+      framesUntilScan = SCAN_INTERVAL;
+    }
+    framesUntilScan--;
 
     // Reverse BFI:
     // one visible frame per N display/browser frames;
@@ -130,42 +144,36 @@
     rafId = requestAnimationFrame(tick);
   }
 
-  function setMode(value) {
-    const next = Number(value);
+  function setMode(value, useFullPage) {
+    stop();
 
-    if (!Number.isInteger(next) || next < 2 || next > 8) {
-      stop();
-      return;
-    }
+    const next = Number(value);
+    if (!Number.isInteger(next) || next < 2 || next > 8) return;
+
+    fullPage = Boolean(useFullPage);
+    // The top frame's overlay already covers embedded frames.
+    if (fullPage && window !== window.top) return;
 
     divisor = next;
-    frameIndex = 0;
-
-    if (rafId) cancelAnimationFrame(rafId);
-
-    setBlackState(false);
+    framesUntilScan = 0;
     rafId = requestAnimationFrame(tick);
   }
 
   chrome.runtime.onMessage.addListener((message) => {
     if (message?.type === "SET_BFI_MODE") {
-      setMode(message.divisor);
+      setMode(message.divisor, message.fullPage);
     }
   });
 
   document.addEventListener("fullscreenchange", () => {
     frameIndex = 0;
+    framesUntilScan = 0;
 
-    if (isFullscreenVideo()) {
-      if (overlay?.isConnected) overlay.remove();
-      captureFullscreenVideo();
-    } else {
-      restoreFullscreenVideo();
-      if (divisor) ensureOverlay();
-    }
+    // Reopen on the next frame so the overlay lands above the fullscreen element.
+    if (overlay?.matches(":popover-open")) overlay.hidePopover();
   });
 
-  chrome.storage.local.get({ bfiDivisor: 0 }, ({ bfiDivisor }) => {
-    setMode(bfiDivisor);
+  chrome.storage.local.get({ bfiDivisor: 0, bfiFullPage: false }, ({ bfiDivisor, bfiFullPage }) => {
+    setMode(bfiDivisor, bfiFullPage);
   });
 })();

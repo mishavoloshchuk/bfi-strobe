@@ -1,9 +1,15 @@
-Browser BFI — Reverse v1.2
+Browser BFI — Reverse v1.4
 
-Fullscreen fix:
-- Normal page: uses a black fullscreen overlay.
-- Native fullscreen <video>: strobes the video's opacity directly instead
-  of trying to place a DOM element above the browser's fullscreen video compositor.
+Video-only strobing:
+- Only <video> elements strobe, including videos in embedded frames.
+  The rest of the page stays visible.
+- Each video is blacked out directly with a CSS brightness filter, both on the
+  page and in fullscreen. Native video controls strobe along with the video.
+- Newly added videos are picked up within about a second.
+
+Full-page strobing:
+- Tick "Strobe full page" in the popup if a video isn't picked up. A black
+  overlay then strobes over the whole page, including in fullscreen.
 
 Install/update:
 1. Unzip.
