@@ -1,6 +1,10 @@
 const form = document.getElementById("settings");
-const { enabled, visible, total, fullPage, compensate, sync, darkLevel } = form.elements;
-const { steady, animate, maxSpeed, pitch } = form.elements;
+const { target, enabled, visible, total, compensate, sync, darkLevel } = form.elements;
+const { flashes, steady, animate, maxSpeed, pitch } = form.elements;
+const videoSettings = document.getElementById("video-settings");
+const note = document.getElementById("note");
+const flashFields = document.getElementById("flash-fields");
+const flashHint = document.getElementById("flash-hint");
 const totalFields = document.getElementById("total-fields");
 const darkValue = document.getElementById("dark-value");
 const speedValue = document.getElementById("speed-value");
@@ -11,9 +15,10 @@ function readSettings() {
     enabled: enabled.checked,
     visible: Number(visible.value),
     total: Number(total.value),
-    fullPage: fullPage.checked,
+    fullPage: target.value === "page",
     compensate: compensate.checked,
     sync: sync.checked,
+    flashes: Number(flashes.value),
     darkLevel: Number(darkLevel.value),
     steady: steady.checked,
     animate: animate.checked,
@@ -23,16 +28,36 @@ function readSettings() {
 }
 
 function updateForm() {
-  const { enabled, visible, total, fullPage, sync: wantsSync, darkLevel } = readSettings();
+  const {
+    enabled,
+    visible,
+    total,
+    fullPage,
+    sync: wantsSync,
+    flashes,
+    darkLevel
+  } = readSettings();
   const synced = wantsSync && !fullPage;
 
-  // Full page can't sync to a video, and a synced video sets its own cycle.
-  sync.disabled = fullPage;
-  totalFields.disabled = synced;
+  videoSettings.hidden = fullPage;
+  note.textContent = fullPage
+    ? "Strobes everything on the page. Use this if a video isn't picked up."
+    : "Strobes videos and leaves the rest of the page alone.";
+
+  // A synced video sets its own cycle length, so there is no total to pick.
+  totalFields.hidden = synced;
+  flashFields.hidden = !synced;
+
+  const refreshesNeeded = flashes * (visible + 1);
+  flashHint.hidden = !synced || flashes === 1;
+  flashHint.textContent =
+    `More flashes flicker less but can double moving edges. Needs ${refreshesNeeded} ` +
+    `screen refreshes per video frame (${refreshesNeeded * 30} Hz for 30 fps); ` +
+    "otherwise fewer flashes are used.";
 
   // The rest of the timing settings build on the steady rhythm when synced.
   steady.disabled = !synced;
-  animate.disabled = fullPage || (synced && !steady.checked);
+  animate.disabled = synced && !steady.checked;
   maxSpeed.disabled = !synced || !steady.checked;
   pitch.disabled = maxSpeed.disabled || Number(maxSpeed.value) === 0;
   speedValue.textContent = Number(maxSpeed.value) === 0
@@ -53,7 +78,8 @@ function updateForm() {
 
   if (synced) {
     summary.textContent =
-      `Synced: ${visible} visible per video frame, then ${dark}`;
+      `Synced: ${flashes} ${flashes === 1 ? "flash" : "flashes"} per video frame, ` +
+      `${visible} visible each, ${dark} in between`;
     return;
   }
 
@@ -66,10 +92,11 @@ chrome.storage.local.get(
   {
     bfiEnabled: false,
     bfiVisible: 1,
-    bfiTotal: 1,
+    bfiTotal: 2,
     bfiFullPage: false,
     bfiCompensate: false,
     bfiSync: true,
+    bfiFlashes: 1,
     bfiDarkLevel: 25,
     bfiSteady: false,
     bfiAnimate: true,
@@ -80,9 +107,10 @@ chrome.storage.local.get(
     enabled.checked = stored.bfiEnabled;
     visible.value = String(stored.bfiVisible);
     total.value = String(stored.bfiTotal);
-    fullPage.checked = stored.bfiFullPage;
+    target.value = stored.bfiFullPage ? "page" : "video";
     compensate.checked = stored.bfiCompensate;
     sync.checked = stored.bfiSync;
+    flashes.value = String(stored.bfiFlashes);
     darkLevel.value = String(stored.bfiDarkLevel);
     steady.checked = stored.bfiSteady;
     animate.checked = stored.bfiAnimate;
@@ -107,6 +135,7 @@ form.addEventListener("change", async () => {
     bfiFullPage: settings.fullPage,
     bfiCompensate: settings.compensate,
     bfiSync: settings.sync,
+    bfiFlashes: settings.flashes,
     bfiDarkLevel: settings.darkLevel,
     bfiSteady: settings.steady,
     bfiAnimate: settings.animate,

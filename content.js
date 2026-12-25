@@ -28,6 +28,7 @@
   let visibleFrames = 0;
   let fullPage = false;
   let syncToVideo = false;
+  let flashesPerFrame = 1;
   let compensateBrightness = false;
   let visibleBrightness = 1;
   // Brightness of the frames in between: 0 is black, 1 is unchanged.
@@ -61,6 +62,8 @@
       period: 0,
       isReady: () => isKnown && misfit < 0.15,
       isPrecise: () => count >= 120 && misfit < 0.15,
+      // False if beats are often missing, as in videos with uneven frame lengths.
+      isRegular: () => averageSteps < 1.25,
 
       // Returns how many beats passed since the last call, or 0 after a jump.
       add(time) {
@@ -146,14 +149,20 @@
       ]),
       // Screen refreshes since the last new video frame.
       age: Infinity,
-      // Average refreshes per video frame, and how many measurements it covers.
+      // Counted average of refreshes per video frame, and how many measurements
+      // it covers. Used when timestamps don't give a regular frame length.
       cycle: 0,
       samples: 0,
       callbackId: 0,
+      // Whether the last refresh was lit, and how far this frame's flashes are
+      // moved back to keep a dark refresh before them.
+      wasLit: false,
+      shift: 0,
 
-      // Steady rhythm. Positions are counted in screen refreshes.
       frames: createPeriodEstimator(),
       newFrameTime: null, // media time of a frame tick() hasn't handled yet
+
+      // Steady rhythm. Positions are counted in screen refreshes.
       beat: null, // when the current video frame should have arrived
       nextFlash: null,
       flashStart: -Infinity,
@@ -229,20 +238,51 @@
     return state.age > STALL_LIMIT;
   }
 
-  // Flashes as soon as each new video frame is reported.
-  function directBrightness(state) {
-    return state.age < visibleFrames
-      ? brightnessFor(state.cycle / visibleFrames)
+  // When to flash within a video frame lasting `cycle` refreshes. Uses fewer
+  // flashes than asked for if there isn't room for a dark refresh after each.
+  function flashOffsets(cycle) {
+    const room = Math.floor(cycle / (visibleFrames + 1) + 0.1);
+    const count = Math.max(1, Math.min(flashesPerFrame, room));
+    return Array.from({ length: count }, (_, i) => Math.round(i * cycle / count));
+  }
+
+  function isLit(position, offsets) {
+    return offsets.some((offset) =>
+      position >= offset && position < offset + visibleFrames);
+  }
+
+  // Screen refreshes per video frame, from the video's own timestamps and the
+  // screen's refresh times. 0 while unknown.
+  function measureRatio(video, state) {
+    if (!refresh.isReady() || !state.frames.isReady()) return 0;
+    const ratio = state.frames.period / video.playbackRate / refresh.period;
+    return Number.isFinite(ratio) ? ratio : 0;
+  }
+
+  function isNearWhole(ratio) {
+    return Math.abs(ratio - Math.round(ratio)) < 0.05;
+  }
+
+  // Flashes as soon as each new video frame is reported. Any extra flashes are
+  // spread over the expected length of the frame.
+  function directBrightness(state, ratio) {
+    const measured = isNearWhole(ratio) ? Math.round(ratio) : ratio;
+    const length = (state.frames.isRegular() && measured) || state.cycle;
+    const offsets = flashOffsets(length);
+
+    // If this frame came early, right after an extra flash of the last one, the
+    // two would merge into one bright flash. Wait a refresh instead.
+    if (state.age === 0) state.shift = offsets.length > 1 && state.wasLit ? 1 : 0;
+
+    state.wasLit = isLit(state.age - state.shift, offsets);
+    return state.wasLit
+      ? brightnessFor(length / (visibleFrames * offsets.length))
       : darkBrightness;
   }
 
   // Moves the beat towards where video frames actually arrive.
-  function followFrames(state, ratio) {
-    if (state.newFrameTime === null) return;
-
-    const steps = state.frames.add(state.newFrameTime);
-    state.newFrameTime = null;
-    if (!ratio) return;
+  function followFrames(state, ratio, steps) {
+    if (steps === null || !ratio) return;
 
     const expected = state.beat + steps * ratio;
     const error = refreshIndex - expected;
@@ -253,14 +293,15 @@
     }
   }
 
-  // Advances the flash schedule by one flash. It keeps an even spacing and only
+  // Advances the flash schedule by one video frame. It keeps an even spacing and only
   // moves by a refresh once it has clearly drifted away from the video.
-  function scheduleNextFlash(state, ratio) {
+  function scheduleNextFlash(state, ratio, offsets) {
     let step = Math.round(ratio);
 
     // Aim for the middle of a video frame, so that a frame arriving slightly
     // early or late is still the one that gets flashed.
-    const offset = Math.floor((step - visibleFrames + 1) / 2);
+    const span = offsets.at(-1) + visibleFrames;
+    const offset = Math.floor((step - span + 1) / 2);
     const distance = state.beat + offset - (state.nextFlash + step);
     const error = distance - Math.round(distance / ratio) * ratio;
     if (error > BEAT_TOLERANCE) step++;
@@ -270,11 +311,8 @@
   }
 
   // Flashes on an even beat. Returns null until the beat is known.
-  function steadyFlash(video, state) {
-    const ratio = refresh.isReady() && state.frames.isReady()
-      ? state.frames.period / video.playbackRate / refresh.period
-      : 0;
-    followFrames(state, ratio);
+  function steadyFlash(state, ratio, steps) {
+    followFrames(state, ratio, steps);
 
     if (!ratio || state.beat === null) {
       state.beat = null;
@@ -283,34 +321,39 @@
     }
 
     const wholeRatio = Math.round(ratio);
-    const isWhole = Math.abs(ratio - wholeRatio) < 0.05;
+    const isWhole = isNearWhole(ratio);
     // Too few refreshes per video frame to fit a dark one.
     if (wholeRatio <= visibleFrames) return { brightness: 1 };
 
+    const offsets = flashOffsets(isWhole ? wholeRatio : ratio);
     if (state.nextFlash === null) state.nextFlash = refreshIndex;
     if (refreshIndex >= state.nextFlash) {
       state.flashStart = refreshIndex;
       while (state.nextFlash <= refreshIndex) {
         state.flashBeat = state.nextFlash;
-        scheduleNextFlash(state, ratio);
+        scheduleNextFlash(state, ratio, offsets);
       }
     }
 
-    const lit = brightnessFor((isWhole ? wholeRatio : ratio) / visibleFrames);
+    const lit = brightnessFor(
+      (isWhole ? wholeRatio : ratio) / (visibleFrames * offsets.length)
+    );
     return {
-      brightness: refreshIndex < state.flashStart + visibleFrames
+      brightness: isLit(refreshIndex - state.flashStart, offsets)
         ? lit
         : darkBrightness,
       // Only an even beat can be handed over to a repeating animation.
-      loop: isWhole ? { lit, start: state.flashBeat, length: wholeRatio } : null
+      loop: isWhole
+        ? { lit, start: state.flashBeat, length: wholeRatio, offsets }
+        : null
     };
   }
 
   // Lets the browser repeat the flash on its own, which it can do without
   // waiting for the page's code. Only corrects it when it drifts.
-  function runAnimation(video, state, { lit, start, length }, now) {
+  function runAnimation(video, state, { lit, start, length, offsets }, now) {
     const duration = length * refresh.period;
-    const key = [lit, darkBrightness, visibleFrames, length].join();
+    const key = [lit, darkBrightness, visibleFrames, length, ...offsets].join();
     const timing = state.animation?.effect.getTiming();
 
     if (key !== state.animationKey ||
@@ -320,8 +363,14 @@
       const hold = "steps(1, end)";
       state.animation = video.animate(
         [
-          { filter: filter(lit), offset: 0, easing: hold },
-          { filter: filter(darkBrightness), offset: visibleFrames / length, easing: hold },
+          ...offsets.flatMap((offset) => [
+            { filter: filter(lit), offset: offset / length, easing: hold },
+            {
+              filter: filter(darkBrightness),
+              offset: (offset + visibleFrames) / length,
+              easing: hold
+            }
+          ]),
           { filter: filter(darkBrightness), offset: 1 }
         ],
         { duration, iterations: Infinity }
@@ -450,8 +499,15 @@
           state.beat = null;
           state.nextFlash = null;
         } else {
-          const flash = steadyRhythm ? steadyFlash(video, state) : null;
-          brightness = flash ? flash.brightness : directBrightness(state);
+          // How many video frames have passed, or null if there's no new one.
+          let steps = null;
+          if (state.newFrameTime !== null) {
+            steps = state.frames.add(state.newFrameTime);
+            state.newFrameTime = null;
+          }
+          const ratio = measureRatio(video, state);
+          const flash = steadyRhythm ? steadyFlash(state, ratio, steps) : null;
+          brightness = flash ? flash.brightness : directBrightness(state, ratio);
           loop = flash?.loop;
           state.age++;
         }
@@ -459,7 +515,8 @@
         loop = {
           lit: visibleBrightness,
           start: refreshIndex - (refreshIndex % totalFrames),
-          length: totalFrames
+          length: totalFrames,
+          offsets: [0]
         };
       }
 
@@ -526,6 +583,7 @@
     fullPage: useFullPage,
     compensate,
     sync,
+    flashes,
     darkLevel,
     steady,
     animate,
@@ -551,6 +609,7 @@
     compensateBrightness = Boolean(compensate);
     visibleBrightness = brightnessFor(total / visible);
 
+    flashesPerFrame = flashes;
     steadyRhythm = Boolean(steady);
     useAnimation = Boolean(animate);
     maxSpeedChange = maxSpeed / 100;
@@ -580,10 +639,11 @@
     {
       bfiEnabled: false,
       bfiVisible: 1,
-      bfiTotal: 1,
+      bfiTotal: 2,
       bfiFullPage: false,
       bfiCompensate: false,
       bfiSync: true,
+      bfiFlashes: 1,
       bfiDarkLevel: 25,
       bfiSteady: false,
       bfiAnimate: true,
@@ -598,6 +658,7 @@
         fullPage: stored.bfiFullPage,
         compensate: stored.bfiCompensate,
         sync: stored.bfiSync,
+        flashes: stored.bfiFlashes,
         darkLevel: stored.bfiDarkLevel,
         steady: stored.bfiSteady,
         animate: stored.bfiAnimate,

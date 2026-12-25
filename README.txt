@@ -1,4 +1,4 @@
-Browser BFI — Reverse v1.10.1
+Browser BFI — Reverse v1.12.1
 
 WARNING - PHOTOSENSITIVE EPILEPSY:
 This extension makes the screen flash rapidly, which can trigger seizures in
@@ -18,8 +18,10 @@ Video-only strobing:
 - Newly added videos are picked up within about a second.
 
 Full-page strobing:
-- Tick "Strobe full page" in the popup if a video isn't picked up. A black
+- Pick the "Full page" tab in the popup if a video isn't picked up. A black
   overlay then strobes over the whole page, including in fullscreen.
+- The selected tab is the active mode. Frames, brightness and compensation are
+  shared by both tabs.
 
 Brightness between frames:
 - The slider sets how bright the in-between frames are: 0% is black, 100% is
@@ -34,17 +36,22 @@ Brightness compensation:
   display's brightness helps with those.
 
 Sync to video frames:
-- On by default. Flashes each video frame once instead of using a fixed pattern.
-  "Visible frames" sets how many screen refreshes it stays lit; "Out of total"
-  is not used. Untick it to use the fixed pattern.
+- On by default. Flashes in time with the video's frames instead of using a
+  fixed pattern. Untick it to use the fixed pattern.
+- "Visible frames" sets how many screen refreshes each flash stays lit; "Flashes
+  per frame" replaces "Out of total".
+- 2 or more flashes per frame flicker less, like a film projector, but can
+  double moving edges. Each flash needs a dark refresh after it, so fewer are
+  used if the screen is too slow: 2 flashes of 1 visible frame need 4 refreshes
+  per video frame (24-30 fps on 120 Hz, 12-15 fps on 60 Hz).
 - The screen's refresh rate must be higher than the video's frame rate, or there
   is no room for black. 60 fps video on a 120 Hz screen works best. 24-30 fps
   video flickers heavily.
 - Paused and stalled videos stay visible. Not available in full-page mode.
 
-Advanced settings:
-- Steady rhythm (off by default, needs sync): flashes on an even beat that follows the video, so
-  a late video frame doesn't cause a blip.
+Advanced settings ("Videos only" tab):
+- Steady rhythm (off by default, needs sync): flashes on an even beat that
+  follows the video, so a late video frame doesn't cause a blip.
 - Run as browser animation: lets the browser repeat the flashes by itself, so
   they stay even while the page is busy. Used when each video frame lasts a whole
   number of screen refreshes, and for the fixed pattern. With sync on, it needs
