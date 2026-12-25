@@ -87,3 +87,6 @@ The remaining frames in the cycle are dark.
 2/4 = 2 visible + 2 dark (50%, half the strobe rate of 1/2)
 1/8 = 1 visible + 7 dark (12.5%)
 If visible is equal to or higher than the total, strobing is off.
+
+License:
+MIT, see LICENSE.
