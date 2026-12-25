@@ -1,4 +1,4 @@
-Browser BFI — Reverse v1.8
+Browser BFI — Reverse v1.9
 
 WARNING - PHOTOSENSITIVE EPILEPSY:
 This extension makes the screen flash rapidly, which can trigger seizures in
@@ -6,6 +6,9 @@ people with photosensitive epilepsy, including people with no known history.
 Do not use it if you or anyone watching may be sensitive. Slower strobes (such
 as 4/8 or 1/8) and full-page mode can be riskier. Stop right away if you feel
 dizzy, unwell or notice vision changes.
+
+Turning it on:
+- Strobing is off until you tick "Strobe on" in the popup. Untick it to stop.
 
 Video-only strobing:
 - Only <video> elements strobe, including videos in embedded frames.
@@ -20,7 +23,7 @@ Full-page strobing:
 
 Brightness between frames:
 - The slider sets how bright the in-between frames are: 0% is black, 100% is
-  unchanged (strobing off). Raising it reduces flicker and darkening, but motion
+  unchanged (strobing off). The default is 25%. Raising it reduces flicker and darkening, but motion
   gets less clear. Works in every mode.
 
 Brightness compensation:
@@ -31,9 +34,8 @@ Brightness compensation:
   display's brightness helps with those.
 
 Sync to video frames:
-- Tick "Sync to video frames" to flash each video frame once instead of using a
-  fixed pattern. "Visible frames" sets how many screen refreshes it stays lit;
-  "Out of total" is not used. Untick it to go back to the fixed pattern.
+- On by default. Flashes each video frame once instead of using a fixed pattern. "Visible frames" sets how many screen refreshes it stays lit;
+  "Out of total" is not used. Untick it to use the fixed pattern.
 - The screen's refresh rate must be higher than the video's frame rate, or there
   is no room for black. 60 fps video on a 120 Hz screen works best. 24-30 fps
   video flickers heavily.

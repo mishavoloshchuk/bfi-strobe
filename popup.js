@@ -1,11 +1,12 @@
 const form = document.getElementById("settings");
-const { visible, total, fullPage, compensate, sync, darkLevel } = form.elements;
+const { enabled, visible, total, fullPage, compensate, sync, darkLevel } = form.elements;
 const totalFields = document.getElementById("total-fields");
 const darkValue = document.getElementById("dark-value");
 const summary = document.getElementById("summary");
 
 function readSettings() {
   return {
+    enabled: enabled.checked,
     visible: Number(visible.value),
     total: Number(total.value),
     fullPage: fullPage.checked,
@@ -16,7 +17,7 @@ function readSettings() {
 }
 
 function updateForm() {
-  const { visible, total, fullPage, sync: wantsSync, darkLevel } = readSettings();
+  const { enabled, visible, total, fullPage, sync: wantsSync, darkLevel } = readSettings();
   const synced = wantsSync && !fullPage;
 
   // Full page can't sync to a video, and a synced video sets its own cycle.
@@ -25,6 +26,10 @@ function updateForm() {
 
   darkValue.textContent = darkLevel === 0 ? "0% (black)" : `${darkLevel}%`;
 
+  if (!enabled) {
+    summary.textContent = "Off";
+    return;
+  }
   if (darkLevel >= 100) {
     summary.textContent = "Off (in-between frames at full brightness)";
     return;
@@ -44,14 +49,16 @@ function updateForm() {
 
 chrome.storage.local.get(
   {
+    bfiEnabled: false,
     bfiVisible: 1,
     bfiTotal: 1,
     bfiFullPage: false,
     bfiCompensate: false,
-    bfiSync: false,
-    bfiDarkLevel: 0
+    bfiSync: true,
+    bfiDarkLevel: 25
   },
   (stored) => {
+    enabled.checked = stored.bfiEnabled;
     visible.value = String(stored.bfiVisible);
     total.value = String(stored.bfiTotal);
     fullPage.checked = stored.bfiFullPage;
@@ -70,6 +77,7 @@ form.addEventListener("change", async () => {
 
   const settings = readSettings();
   await chrome.storage.local.set({
+    bfiEnabled: settings.enabled,
     bfiVisible: settings.visible,
     bfiTotal: settings.total,
     bfiFullPage: settings.fullPage,

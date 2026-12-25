@@ -16,6 +16,7 @@ input{margin:0}
 .slider{display:block;margin-top:14px;font-weight:600}
 .slider input{display:block;width:100%;margin-top:6px}
 #dark-value{font-weight:400}
+.switch{margin-bottom:12px;font-weight:600}
 .check{margin-top:10px}
 .note{margin-top:10px;line-height:1.4;opacity:.72;font-size:11px}
 .warning{margin:0 0 12px;padding:8px;border:1px solid #d97706;border-radius:6px;background:#d9770622;font-size:11px;line-height:1.4}
@@ -27,6 +28,7 @@ fieldset:disabled label{opacity:1}
 <h1>Browser BFI — Reverse</h1>
 <div class="warning" role="note"><strong>⚠️ Seizure warning:</strong> flashing can trigger seizures in people with photosensitive epilepsy. Don't use this if you or anyone watching may be sensitive. Turn it off if you feel unwell.</div>
 <form id="settings">
+<label class="switch"><input type="checkbox" name="enabled"> Strobe on</label>
 <div class="columns">
 <fieldset>
 <legend>Visible frames</legend>
@@ -45,10 +47,10 @@ fieldset:disabled label{opacity:1}
 </div>
 <label class="slider">
 <span>Brightness between frames <span id="dark-value"></span></span>
-<input type="range" name="darkLevel" min="0" max="100" step="5" value="0">
+<input type="range" name="darkLevel" min="0" max="100" step="5" value="25">
 </label>
 <div id="summary"></div>
-<label class="check"><input type="checkbox" name="sync"> Sync to video frames</label>
+<label class="check"><input type="checkbox" name="sync" checked> Sync to video frames</label>
 <label class="check"><input type="checkbox" name="fullPage"> Strobe full page</label>
 <label class="check"><input type="checkbox" name="compensate"> Compensate brightness</label>
 </form>

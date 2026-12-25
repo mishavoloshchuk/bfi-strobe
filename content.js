@@ -226,8 +226,17 @@
     rafId = requestAnimationFrame(tick);
   }
 
-  function setMode({ visible, total, fullPage: useFullPage, compensate, sync, darkLevel }) {
+  function setMode({
+    enabled,
+    visible,
+    total,
+    fullPage: useFullPage,
+    compensate,
+    sync,
+    darkLevel
+  }) {
     stop();
+    if (!enabled) return;
 
     fullPage = Boolean(useFullPage);
     // The full-page overlay isn't tied to any one video.
@@ -267,15 +276,17 @@
 
   chrome.storage.local.get(
     {
+      bfiEnabled: false,
       bfiVisible: 1,
       bfiTotal: 1,
       bfiFullPage: false,
       bfiCompensate: false,
-      bfiSync: false,
-      bfiDarkLevel: 0
+      bfiSync: true,
+      bfiDarkLevel: 25
     },
     (stored) => {
       setMode({
+        enabled: stored.bfiEnabled,
         visible: stored.bfiVisible,
         total: stored.bfiTotal,
         fullPage: stored.bfiFullPage,
