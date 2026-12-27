@@ -78,6 +78,10 @@ header .toggle{flex-direction:column-reverse;gap:3px;font-size:12px;line-height:
 .slider input::-webkit-slider-runnable-track{height:12px;border-radius:6px;background:var(--shutter)}
 .slider input[name=darkLevel]::-webkit-slider-runnable-track{background:linear-gradient(90deg,#000,var(--lamp));box-shadow:0 0 0 1px var(--shutter)}
 .slider input::-webkit-slider-thumb{appearance:none;width:22px;height:22px;margin-top:-5px;border:3px solid var(--shutter);border-radius:50%;background:var(--lamp)}
+/* Firefox. These can't share a rule: an unknown selector drops the whole rule. */
+.slider input::-moz-range-track{height:12px;border-radius:6px;background:var(--shutter)}
+.slider input[name=darkLevel]::-moz-range-track{background:linear-gradient(90deg,#000,var(--lamp));box-shadow:0 0 0 1px var(--shutter)}
+.slider input::-moz-range-thumb{box-sizing:border-box;width:22px;height:22px;border:3px solid var(--shutter);border-radius:50%;background:var(--lamp)}
 
 details summary{padding:4px 0;font-weight:600;cursor:pointer}
 .advanced{display:grid;gap:14px;padding-top:8px}

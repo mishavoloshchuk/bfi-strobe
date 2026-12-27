@@ -1,0 +1,5 @@
+/* Firefox removes this along with the extension, which ends any strobing that
+   depends on it. See ALIVE in content.js. */
+:root {
+  --bfi-strobe-alive: 1;
+}

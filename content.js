@@ -1,5 +1,13 @@
 (() => {
   const OVERLAY_ID = "__browser_bfi_overlay__";
+  const ANIMATION_ID = "bfi-strobe";
+
+  const IS_FIREFOX = chrome.runtime.getURL("").startsWith("moz-extension:");
+
+  // Firefox stops this script without warning when the extension is updated or
+  // removed, so it can't undo its changes. There, every effect is multiplied by
+  // this variable from content.css, which Firefox removes at the same time.
+  const ALIVE = "--bfi-strobe-alive";
 
   // Approximate display gamma, used to convert light output to CSS brightness.
   const DISPLAY_GAMMA = 2.2;
@@ -66,7 +74,8 @@
       isRegular: () => averageSteps < 1.25,
 
       // Returns how many beats passed since the last call, or 0 after a jump.
-      add(time) {
+      // `reported` is how many beats this call stands for, if some were skipped.
+      add(time, reported = 1) {
         const delta = last === null ? 0 : time - last;
         last = time;
 
@@ -78,7 +87,7 @@
         }
 
         if (!estimator.period) {
-          deltas.push(delta);
+          deltas.push(delta / reported);
           if (deltas.length === 9) {
             estimator.period = deltas.sort((a, b) => a - b)[4];
             start = time;
@@ -87,9 +96,11 @@
         }
 
         const steps = Math.max(1, Math.round(delta / estimator.period));
-        const isOff = Math.abs(delta / estimator.period - steps) > 0.25;
+        // More beats than fit in this time also means the period is wrong.
+        const isOff = reported > steps ||
+          Math.abs(delta / estimator.period - steps) > 0.25;
         misfit += ((isOff ? 1 : 0) - misfit) * 0.05;
-        averageSteps += (Math.min(steps, 3) - averageSteps) * 0.1;
+        averageSteps += (Math.min(steps / reported, 3) - averageSteps) * 0.1;
 
         // The rate itself changed, for example a phone going from 120 to 60 Hz.
         if (misfit > 0.4 || averageSteps > 1.8) {
@@ -122,7 +133,8 @@
     if (el.shadowRoot) return el.shadowRoot;
     // Closed roots are only practical to look for on custom elements.
     if (el instanceof HTMLElement && el.localName.includes("-")) {
-      return chrome.dom?.openOrClosedShadowRoot(el) ?? null;
+      // Chrome has a function for this, Firefox a property.
+      return chrome.dom?.openOrClosedShadowRoot?.(el) ?? el.openOrClosedShadowRoot ?? null;
     }
     return null;
   }
@@ -134,6 +146,33 @@
       if (shadow) findVideos(shadow, found);
     }
     return found;
+  }
+
+  // Without the variable the whole filter is invalid, so none applies.
+  function brightnessFilter(level) {
+    return IS_FIREFOX
+      ? `brightness(calc(${level} * var(${ALIVE})))`
+      : `brightness(${level})`;
+  }
+
+  // Without the variable the overlay is transparent.
+  function overlayOpacity(level) {
+    return IS_FIREFOX ? `calc(${level} * var(${ALIVE}, 0))` : String(level);
+  }
+
+  // Firefox also runs an updated extension in tabs that are already open, where
+  // the new stylesheet would bring the old version's effects back.
+  function removeLeftovers() {
+    document.getElementById(OVERLAY_ID)?.remove();
+    for (const video of findVideos(document)) {
+      for (const animation of video.getAnimations()) {
+        if (animation.id === ANIMATION_ID) animation.cancel();
+      }
+      if (video.style.filter.includes(ALIVE)) {
+        video.style.removeProperty("filter");
+        video.style.removeProperty("transition");
+      }
+    }
   }
 
   function captureVideo(video) {
@@ -161,6 +200,8 @@
 
       frames: createPeriodEstimator(),
       newFrameTime: null, // media time of a frame tick() hasn't handled yet
+      frameCount: 0, // frames shown so far, including ones that weren't reported
+      handledCount: 0, // frameCount when tick() last handled a frame
 
       // Steady rhythm. Positions are counted in screen refreshes.
       beat: null, // when the current video frame should have arrived
@@ -194,6 +235,7 @@
       }
       state.age = 0;
       state.newFrameTime = metadata.mediaTime * 1000;
+      state.frameCount = metadata.presentedFrames;
       state.callbackId = video.requestVideoFrameCallback(onFrame);
     };
     state.callbackId = video.requestVideoFrameCallback(onFrame);
@@ -359,7 +401,7 @@
     if (key !== state.animationKey ||
         Math.abs(timing.duration / duration - 1) > 0.0001) {
       stopAnimation(state);
-      const filter = (level) => `${state.baseFilter} brightness(${level})`.trim();
+      const filter = (level) => `${state.baseFilter} ${brightnessFilter(level)}`.trim();
       const hold = "steps(1, end)";
       state.animation = video.animate(
         [
@@ -373,7 +415,7 @@
           ]),
           { filter: filter(darkBrightness), offset: 1 }
         ],
-        { duration, iterations: Infinity }
+        { id: ANIMATION_ID, duration, iterations: Infinity }
       );
       state.animationKey = key;
     }
@@ -472,14 +514,14 @@
     if (fullPage) {
       showOverlay();
       if (visibleBrightness === 1) {
-        overlay.style.opacity = String(isDark ? 1 - darkBrightness : 0);
+        overlay.style.opacity = overlayOpacity(isDark ? 1 - darkBrightness : 0);
       } else {
         // Brightening needs a backdrop filter, which only applies while the
         // overlay is opaque, so dim with the filter too instead of opacity.
         const brightness = isDark ? darkBrightness : visibleBrightness;
-        overlay.style.opacity = "1";
+        overlay.style.opacity = overlayOpacity(1);
         overlay.style.background = brightness === 0 ? "#000" : "transparent";
-        overlay.style.backdropFilter = `brightness(${brightness})`;
+        overlay.style.backdropFilter = brightnessFilter(brightness);
       }
       return;
     }
@@ -502,13 +544,19 @@
           // How many video frames have passed, or null if there's no new one.
           let steps = null;
           if (state.newFrameTime !== null) {
-            steps = state.frames.add(state.newFrameTime);
+            const reported = Math.max(1, state.frameCount - state.handledCount);
+            steps = state.frames.add(state.newFrameTime, reported);
             state.newFrameTime = null;
+            state.handledCount = state.frameCount;
           }
           const ratio = measureRatio(video, state);
-          const flash = steadyRhythm ? steadyFlash(state, ratio, steps) : null;
+          // Firefox reports at most about 25 frames per second, so flashing on
+          // each report would skip frames. Follow the beat instead.
+          const flash = steadyRhythm || IS_FIREFOX
+            ? steadyFlash(state, ratio, steps)
+            : null;
           brightness = flash ? flash.brightness : directBrightness(state, ratio);
-          loop = flash?.loop;
+          loop = steadyRhythm ? flash?.loop : null;
           state.age++;
         }
       } else if (refresh.isReady()) {
@@ -529,7 +577,7 @@
       // An !important filter would override the animation.
       video.style.setProperty(
         "filter",
-        `${state.baseFilter} brightness(${isAnimated ? 1 : brightness})`.trim(),
+        `${state.baseFilter} ${brightnessFilter(isAnimated ? 1 : brightness)}`.trim(),
         isAnimated ? "" : "important"
       );
     }
@@ -626,6 +674,8 @@
     framesUntilScan = 0;
     rafId = requestAnimationFrame(tick);
   }
+
+  if (IS_FIREFOX && document.readyState !== "loading") removeLeftovers();
 
   chrome.runtime.onMessage.addListener((message) => {
     if (message?.type === "SET_BFI_MODE") {
